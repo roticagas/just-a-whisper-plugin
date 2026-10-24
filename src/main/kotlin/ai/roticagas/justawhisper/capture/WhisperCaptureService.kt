@@ -6,11 +6,14 @@ import ai.roticagas.justawhisper.model.How
 import ai.roticagas.justawhisper.model.Whisper
 import ai.roticagas.justawhisper.model.WhisperIds
 import ai.roticagas.justawhisper.model.WhisperKind
+import ai.roticagas.justawhisper.storage.AttachmentStore
+import ai.roticagas.justawhisper.storage.WhisperPaths
 import ai.roticagas.justawhisper.storage.WhisperStore
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.project.Project
 import kotlinx.coroutines.CoroutineScope
+import java.nio.file.Path
 import java.time.OffsetDateTime
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
@@ -22,19 +25,27 @@ class WhisperCaptureService(
     private val store: WhisperStore,
     private val anchors: LiveAnchorRegistry,
     private val who: WhoProvider,
+    private val attachmentStore: AttachmentStore?,
 ) {
     constructor(project: Project, cs: CoroutineScope) : this(
-        project, cs, WhisperStore.getInstance(project), project.service(), WhoProvider.getInstance(project)
+        project, cs, WhisperStore.getInstance(project), project.service(), WhoProvider.getInstance(project),
+        project.basePath?.let { AttachmentStore(WhisperPaths(Path.of(it))) },
     )
 
-    // Task 7 (AttachmentStore/PendingImage) adds an `images` parameter and attachment
-    // persistence here; until then every captureHuman call saves no attachments.
-    suspend fun captureHuman(target: CaptureTarget, text: String, how: How): Whisper {
+    suspend fun captureHuman(
+        target: CaptureTarget,
+        text: String,
+        how: How,
+        images: List<PendingImage> = emptyList(),
+    ): Whisper {
         val trimmed = text.trim()
         require(trimmed.isNotEmpty()) { "Whisper text must not be blank" }
 
+        val id = WhisperIds.next(ZonedDateTime.now())
+        val attachments = if (images.isEmpty()) emptyList() else attachmentStore?.save(id, images) ?: emptyList()
+
         val whisper = Whisper(
-            id = WhisperIds.next(ZonedDateTime.now()),
+            id = id,
             kind = WhisperKind.HUMAN,
             anchorType = target.anchorType,
             what = trimmed,
@@ -43,7 +54,7 @@ class WhisperCaptureService(
             who = who.who(),
             how = how,
             why = null,
-            attachments = emptyList(),
+            attachments = attachments,
         )
         store.add(whisper)
         if (target.anchorType == AnchorType.POINT && target.document != null && target.line1 != null) {

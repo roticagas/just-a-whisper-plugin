@@ -6,6 +6,7 @@ import ai.roticagas.justawhisper.git.ExcludeResult
 import ai.roticagas.justawhisper.model.How
 import ai.roticagas.justawhisper.model.Whisper
 import ai.roticagas.justawhisper.model.WhisperKind
+import ai.roticagas.justawhisper.storage.AttachmentStore
 import ai.roticagas.justawhisper.storage.WhisperPaths
 import ai.roticagas.justawhisper.storage.WhisperRepository
 import ai.roticagas.justawhisper.storage.WhisperStore
@@ -15,27 +16,31 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertThrows
+import java.awt.image.BufferedImage
 import java.nio.file.Files
 
 class WhisperCaptureServiceTest : BasePlatformTestCase() {
 
-    private fun service(store: WhisperStore): WhisperCaptureService {
-        val cs = CoroutineScope(SupervisorJob())
-        return WhisperCaptureService(project, cs, store, project.service(), WhoProvider.getInstance(project))
+    private fun newStoreAndPaths(): Pair<WhisperStore, WhisperPaths> {
+        val root = Files.createTempDirectory("whisper-capture-test")
+        val paths = WhisperPaths(root)
+        val repository = WhisperRepository(paths) { ExcludeResult.ADDED }
+        val store = WhisperStore(project, CoroutineScope(SupervisorJob()), repository)
+        return store to paths
     }
 
-    private fun newStore(): WhisperStore {
-        val root = Files.createTempDirectory("whisper-capture-test")
-        val repository = WhisperRepository(WhisperPaths(root)) { ExcludeResult.ADDED }
-        return WhisperStore(project, CoroutineScope(SupervisorJob()), repository)
+    private fun service(store: WhisperStore, paths: WhisperPaths? = null): WhisperCaptureService {
+        val cs = CoroutineScope(SupervisorJob())
+        val attachmentStore = paths?.let { AttachmentStore(it) }
+        return WhisperCaptureService(project, cs, store, project.service(), WhoProvider.getInstance(project), attachmentStore)
     }
 
     fun testPointCaptureStoresHumanTypedTrimmedWhoAndLiveAnchor() = runBlocking {
         myFixture.configureByText("Token.kt", "a\nval expiry = 1<caret>\nc")
         val target = CaptureTargetResolver(myFixture.tempDirFixture.getFile("")).resolve(myFixture.editor)
-        val store = newStore()
+        val (store, paths) = newStoreAndPaths()
 
-        val whisper = service(store).captureHuman(target, "  hello  ", How.TYPED)
+        val whisper = service(store, paths).captureHuman(target, "  hello  ", How.TYPED)
 
         assertEquals(WhisperKind.HUMAN, whisper.kind)
         assertEquals(How.TYPED, whisper.how)
@@ -46,12 +51,23 @@ class WhisperCaptureServiceTest : BasePlatformTestCase() {
     }
 
     fun testBlankTextThrowsAndStoreStaysEmpty() {
-        val store = newStore()
+        val (store, paths) = newStoreAndPaths()
         val target = CaptureTarget(where = null, document = null, line1 = null)
 
         assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { service(store).captureHuman(target, "   ", How.TYPED) }
+            runBlocking { service(store, paths).captureHuman(target, "   ", How.TYPED) }
         }
         assertEquals(emptyList<Whisper>(), store.whispers.value)
+    }
+
+    fun testCaptureWithImagePersistsAttachmentAndSetsPath() = runBlocking {
+        val (store, paths) = newStoreAndPaths()
+        val target = CaptureTarget(where = null, document = null, line1 = null)
+        val image = PendingImage(BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB), ImageFormat.PNG)
+
+        val whisper = service(store, paths).captureHuman(target, "with image", How.TYPED, images = listOf(image))
+
+        assertEquals(listOf("attachments/${whisper.id}-01.png"), whisper.attachments)
+        assertTrue(Files.exists(paths.resolveAttachment(whisper.attachments.single())))
     }
 }
