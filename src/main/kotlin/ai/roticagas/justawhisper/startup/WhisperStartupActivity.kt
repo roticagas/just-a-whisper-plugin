@@ -1,5 +1,6 @@
 package ai.roticagas.justawhisper.startup
 
+import ai.roticagas.justawhisper.breadcrumb.BreadcrumbLog
 import ai.roticagas.justawhisper.breadcrumb.EditorBreadcrumbListener
 import ai.roticagas.justawhisper.git.GitExclude
 import ai.roticagas.justawhisper.storage.WhisperStore
@@ -17,7 +18,11 @@ class WhisperStartupActivity : ProjectActivity {
     override suspend fun execute(project: Project) {
         WhisperStore.getInstance(project).reload()
 
-        EditorFactory.getInstance().eventMulticaster.addCaretListener(EditorBreadcrumbListener(project), project)
+        // Never parent a Disposable to the Project itself; BreadcrumbLog (a project service) is
+        // disposed at the same point in the project's lifecycle, without that anti-pattern.
+        EditorFactory.getInstance().eventMulticaster.addCaretListener(
+            EditorBreadcrumbListener(project), BreadcrumbLog.getInstance(project),
+        )
         project.service<SystemWhisperGenerator>().start()
 
         val basePath = project.basePath ?: return

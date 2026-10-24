@@ -5,16 +5,18 @@ import ai.roticagas.justawhisper.breadcrumb.BreadcrumbLog
 import ai.roticagas.justawhisper.capture.CaptureTarget
 import ai.roticagas.justawhisper.capture.WhisperCaptureService
 import ai.roticagas.justawhisper.model.Where
+import ai.roticagas.justawhisper.model.Whisper
 import ai.roticagas.justawhisper.model.WhisperKind
 import ai.roticagas.justawhisper.model.instant
 import ai.roticagas.justawhisper.storage.WhisperStore
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
+import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.project.Project
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
-import java.io.IOException
 import java.time.Duration
 import java.time.Instant
 
@@ -46,9 +48,8 @@ class SystemWhisperGenerator(
             val what = WhyGuesser.whatFor(find)
             val now = Instant.now()
 
-            val isDuplicate = store.whispers.value.any {
-                it.kind == WhisperKind.SYSTEM && it.what == what &&
-                    Duration.between(it.instant, now) <= DUPLICATE_WINDOW
+            val isDuplicate = store.whispers.value.any { w ->
+                w.kind == WhisperKind.SYSTEM && w.what == what && isWithin(w, now)
             }
             if (!isDuplicate) {
                 val lastHuman = store.whispers.value.lastOrNull { it.kind == WhisperKind.HUMAN }
@@ -62,12 +63,19 @@ class SystemWhisperGenerator(
                 )
                 captureService.captureSystem(what, find.how, why, target)
             }
-        } catch (e: IOException) {
-            // Best-effort: one failed system whisper must not kill the finds collector.
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Best-effort: one failed system whisper (e.g. a hand-edited, unparseable `when` on
+            // some other whisper, or an IO failure) must not kill the finds collector forever.
+            thisLogger().warn("Failed to generate a system whisper for find: ${find.query}", e)
         } finally {
             previousFind = find
         }
     }
+
+    private fun isWithin(w: Whisper, now: Instant): Boolean =
+        runCatching { Duration.between(w.instant, now) <= DUPLICATE_WINDOW }.getOrDefault(false)
 
     companion object {
         private val DUPLICATE_WINDOW: Duration = Duration.ofMinutes(2)

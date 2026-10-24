@@ -32,6 +32,12 @@ class WhyGuesserTest {
     }
 
     @Test
+    fun `arrived from line number is not thousands-separated`() {
+        val switch = Breadcrumb.FileSwitched(now.minusSeconds(60), "src/Other.kt", 1234, "src/A.kt")
+        assertEquals("Arrived from Other.kt:1234", WhyGuesser.forHuman(listOf(switch), "src/A.kt", now))
+    }
+
+    @Test
     fun `find wins over file switch when both present`() {
         val switch = Breadcrumb.FileSwitched(now.minusSeconds(60), "src/Other.kt", 12, "src/A.kt")
         val find = Breadcrumb.FindPerformed(now.minusSeconds(30), How.FIND_TEXT, "TokenService", null, null)

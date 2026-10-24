@@ -26,7 +26,10 @@ object WhyGuesser {
                 .maxByOrNull { it.at }
             if (switch != null) {
                 val fileName = switch.fromPath!!.substringAfterLast('/')
-                return JustAWhisperBundle.message("why.arrivedFrom", fileName, switch.fromLine1 ?: "?")
+                // Pass a String, not an Int: DynamicBundle formats Number args through
+                // MessageFormat/NumberFormat, which would insert thousands separators (1,234).
+                val lineText = switch.fromLine1?.toString() ?: "?"
+                return JustAWhisperBundle.message("why.arrivedFrom", fileName, lineText)
             }
         }
 
