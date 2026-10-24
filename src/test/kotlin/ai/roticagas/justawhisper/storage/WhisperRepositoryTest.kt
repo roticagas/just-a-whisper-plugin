@@ -100,4 +100,36 @@ class WhisperRepositoryTest {
         val tmpFile = paths.jsonl.resolveSibling(paths.jsonl.fileName.toString() + ".tmp")
         assertFalse(Files.exists(tmpFile))
     }
+
+    @Test
+    fun `load tolerates a line with invalid UTF-8 bytes without throwing`() {
+        val paths = WhisperPaths(tmp.newFolder("proj").toPath())
+        val repo = WhisperRepository(paths) { ExcludeResult.ADDED }
+        val a = whisper("w-a")
+        Files.createDirectories(paths.dir)
+        val goodLine = WhisperJsonl.encodeLine(a).toByteArray(Charsets.UTF_8)
+        // A truncated 3-byte UTF-8 sequence, as a crash mid-append of Thai text would leave behind.
+        val truncatedTail = byteArrayOf(0x7B, 0x22, 0x69, 0x64, 0x22, 0x3A, 0xE0.toByte(), 0xB8.toByte())
+        Files.write(paths.jsonl, goodLine + "\n".toByteArray() + truncatedTail)
+
+        val doc = repo.load()
+
+        assertEquals(listOf(a), doc.whispers)
+    }
+
+    @Test
+    fun `append adds a newline before the new record when the file is missing a trailing newline`() {
+        val paths = WhisperPaths(tmp.newFolder("proj").toPath())
+        val repo = WhisperRepository(paths) { ExcludeResult.ADDED }
+        Files.createDirectories(paths.dir)
+        Files.writeString(paths.jsonl, "{\"not\":\"terminated\"")
+        val a = whisper("w-a")
+
+        repo.append(a)
+
+        val lines = Files.readAllLines(paths.jsonl)
+        assertEquals(2, lines.size)
+        assertEquals("{\"not\":\"terminated\"", lines[0])
+        assertEquals(WhisperJsonl.encodeLine(a), lines[1])
+    }
 }

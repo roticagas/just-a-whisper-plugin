@@ -18,7 +18,7 @@ class WhisperStartupActivity : ProjectActivity {
         val whisperDir = root.resolve(".whisper")
         withContext(Dispatchers.IO) {
             if (Files.exists(whisperDir)) {
-                GitExclude.ensureExcluded(root)
+                runCatching { GitExclude.ensureExcluded(root) }
             }
         }
     }

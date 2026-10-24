@@ -16,7 +16,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.nio.file.Files
-import java.nio.file.Path
 
 @Service(Service.Level.PROJECT)
 class WhisperStore(
@@ -31,21 +30,31 @@ class WhisperStore(
     val whispers: StateFlow<List<Whisper>> = _whispers.asStateFlow()
     private var document: JsonlDocument = JsonlDocument(emptyList())
 
+    // True once `document` is known to reflect the file on disk. Mutations that would rewrite
+    // the whole file (update/delete) must never do so from a document that was never loaded, or
+    // from one left stale by a failed load — that would silently replace every existing whisper
+    // with whatever little the in-memory state happens to hold.
+    private var loaded = false
+
     suspend fun add(w: Whisper) {
         val repo = repository ?: return
         mutex.withLock {
-            runCatching {
+            if (!loadIfNeeded(repo)) return@withLock
+            try {
                 withContext(Dispatchers.IO) { repo.append(w) }
-            }.onSuccess {
-                document = JsonlDocument(document.entries + JsonlEntry.Parsed(w))
-                _whispers.value = document.whispers
-            }.onFailure { notifyFailure(it) }
+            } catch (e: IOException) {
+                notifyFailure(e)
+                return@withLock
+            }
+            document = JsonlDocument(document.entries + JsonlEntry.Parsed(w))
+            _whispers.value = document.whispers
         }
     }
 
     suspend fun update(id: String, transform: (Whisper) -> Whisper) {
         val repo = repository ?: return
         mutex.withLock {
+            if (!loadIfNeeded(repo)) return@withLock
             val newDoc = JsonlDocument(
                 document.entries.map { entry ->
                     if (entry is JsonlEntry.Parsed && entry.whisper.id == id) {
@@ -55,47 +64,66 @@ class WhisperStore(
                     }
                 }
             )
-            runCatching {
+            try {
                 withContext(Dispatchers.IO) { repo.rewrite(newDoc) }
-            }.onSuccess {
-                document = newDoc
-                _whispers.value = document.whispers
-            }.onFailure { notifyFailure(it) }
+            } catch (e: IOException) {
+                notifyFailure(e)
+                return@withLock
+            }
+            document = newDoc
+            _whispers.value = document.whispers
         }
     }
 
     suspend fun delete(id: String) {
         val repo = repository ?: return
         mutex.withLock {
-            val removed = document.whispers.find { it.id == id }
-            val newDoc = JsonlDocument(
-                document.entries.filterNot { it is JsonlEntry.Parsed && it.whisper.id == id }
-            )
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    repo.rewrite(newDoc)
-                    removed?.attachments?.forEach { rel -> Files.deleteIfExists(repo.paths.resolveAttachment(rel)) }
+            if (!loadIfNeeded(repo)) return@withLock
+            val removed = document.whispers.find { it.id == id } ?: return@withLock
+            val newDoc = JsonlDocument(document.entries.filterNot { it is JsonlEntry.Parsed && it.whisper.id == id })
+            try {
+                withContext(Dispatchers.IO) { repo.rewrite(newDoc) }
+            } catch (e: IOException) {
+                notifyFailure(e)
+                return@withLock
+            }
+            document = newDoc
+            _whispers.value = document.whispers
+            // Attachment cleanup is best-effort and never undoes the delete above: a bad or
+            // escaping attachment path must not resurrect the whisper or touch files outside
+            // .whisper/ (WhisperPaths.resolveAttachment already rejects those paths).
+            withContext(Dispatchers.IO) {
+                removed.attachments.forEach { rel ->
+                    runCatching { Files.deleteIfExists(repo.paths.resolveAttachment(rel)) }
                 }
-            }.onSuccess {
-                document = newDoc
-                _whispers.value = document.whispers
-            }.onFailure { notifyFailure(it) }
+            }
         }
     }
 
     suspend fun reload() {
         val repo = repository ?: return
-        mutex.withLock {
-            runCatching {
-                withContext(Dispatchers.IO) { repo.load() }
-            }.onSuccess { loaded ->
-                document = loaded
-                _whispers.value = document.whispers
-            }.onFailure { notifyFailure(it) }
-        }
+        mutex.withLock { performLoad(repo) }
     }
 
     fun get(id: String): Whisper? = _whispers.value.find { it.id == id }
+
+    private suspend fun loadIfNeeded(repo: WhisperRepository): Boolean {
+        if (loaded) return true
+        return performLoad(repo)
+    }
+
+    private suspend fun performLoad(repo: WhisperRepository): Boolean =
+        try {
+            val doc = withContext(Dispatchers.IO) { repo.load() }
+            document = doc
+            _whispers.value = document.whispers
+            loaded = true
+            true
+        } catch (e: IOException) {
+            loaded = false
+            notifyFailure(e)
+            false
+        }
 
     private fun notifyFailure(e: Throwable) {
         NotificationGroupManager.getInstance()
@@ -109,7 +137,7 @@ class WhisperStore(
 
         private fun defaultRepository(project: Project): WhisperRepository? {
             val base = project.basePath ?: return null
-            return WhisperRepository(WhisperPaths(Path.of(base)))
+            return WhisperRepository(WhisperPaths(java.nio.file.Path.of(base)))
         }
     }
 }

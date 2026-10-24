@@ -53,4 +53,16 @@ class GitExcludeTest {
     @Test
     fun `no repo is a silent no-op`() =
         assertEquals(ExcludeResult.NO_REPO, GitExclude.ensureExcluded(tmp.newFolder("plain").toPath()))
+
+    @Test
+    fun `git file without a gitdir prefix is treated as no repo`() {
+        val dir = tmp.newFolder("weird"); File(dir, ".git").writeText("not-a-gitdir-line\n")
+        assertEquals(ExcludeResult.NO_REPO, GitExclude.ensureExcluded(dir.toPath()))
+    }
+
+    @Test
+    fun `git file pointing at a missing gitdir is treated as no repo`() {
+        val dir = tmp.newFolder("weird2"); File(dir, ".git").writeText("gitdir: /no/such/path\n")
+        assertEquals(ExcludeResult.NO_REPO, GitExclude.ensureExcluded(dir.toPath()))
+    }
 }
