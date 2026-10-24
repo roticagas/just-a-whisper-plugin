@@ -13,6 +13,8 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.project.Project
 import kotlinx.coroutines.CoroutineScope
+import java.io.IOException
+import java.nio.file.Files
 import java.nio.file.Path
 import java.time.OffsetDateTime
 import java.time.ZonedDateTime
@@ -57,6 +59,13 @@ class WhisperCaptureService(
             attachments = attachments,
         )
         store.add(whisper)
+        if (store.get(id) == null) {
+            // WhisperStore already posted a notification; it swallows IO failures by design
+            // (Phase 1's contract) so this is the only signal captureHuman gets that the write
+            // never landed. Surface it so the popup keeps the typed text instead of closing.
+            deleteOrphanedAttachments(attachments)
+            throw IOException("Could not save whisper")
+        }
         if (target.anchorType == AnchorType.POINT && target.document != null && target.line1 != null) {
             anchors.track(whisper.id, target.document, target.line1)
         }
@@ -64,8 +73,9 @@ class WhisperCaptureService(
     }
 
     suspend fun captureSystem(what: String, how: How, why: String?, target: CaptureTarget): Whisper {
+        val id = WhisperIds.next(ZonedDateTime.now())
         val whisper = Whisper(
-            id = WhisperIds.next(ZonedDateTime.now()),
+            id = id,
             kind = WhisperKind.SYSTEM,
             anchorType = target.anchorType,
             what = what,
@@ -77,7 +87,15 @@ class WhisperCaptureService(
             attachments = emptyList(),
         )
         store.add(whisper)
+        if (store.get(id) == null) {
+            throw IOException("Could not save whisper")
+        }
         return whisper
+    }
+
+    private fun deleteOrphanedAttachments(attachments: List<String>) {
+        val paths = attachmentStore?.paths ?: return
+        attachments.forEach { rel -> runCatching { Files.deleteIfExists(paths.resolveAttachment(rel)) } }
     }
 
     private fun now(): String = OffsetDateTime.now().truncatedTo(ChronoUnit.SECONDS).toString()

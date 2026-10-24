@@ -32,4 +32,17 @@ class LiveAnchorRegistryTest : BasePlatformTestCase() {
 
         assertEquals(LiveLine.Gone, registry.currentLine("w"))
     }
+
+    fun testBlankLineTrackedRemainsAtWhenStillCollapsedAfterShift() {
+        myFixture.configureByText("A.txt", "a\n\nc\n")
+        val document = myFixture.editor.document
+        val registry = project.service<LiveAnchorRegistry>()
+        registry.track("w", document, 2)
+
+        WriteCommandAction.runWriteCommandAction(project) {
+            document.insertString(0, "x\ny\n")
+        }
+
+        assertEquals(LiveLine.At(4), registry.currentLine("w"))
+    }
 }

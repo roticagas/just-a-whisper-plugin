@@ -12,20 +12,26 @@ sealed interface LiveLine {
 
 @Service(Service.Level.PROJECT)
 class LiveAnchorRegistry {
-    private val markers = ConcurrentHashMap<String, RangeMarker>()
+    private data class Tracked(val marker: RangeMarker, val wasBlank: Boolean)
+
+    private val markers = ConcurrentHashMap<String, Tracked>()
 
     fun track(id: String, document: Document, line1: Int) {
         val lineIndex = line1 - 1
         if (lineIndex < 0 || lineIndex >= document.lineCount) return
         val start = document.getLineStartOffset(lineIndex)
         val end = document.getLineEndOffset(lineIndex)
-        markers[id] = document.createRangeMarker(start, end)
+        markers[id] = Tracked(document.createRangeMarker(start, end), wasBlank = start == end)
     }
 
     fun currentLine(id: String): LiveLine? {
-        val marker = markers[id] ?: return null
+        val tracked = markers[id] ?: return null
+        val marker = tracked.marker
         if (!marker.isValid) return LiveLine.Gone
-        if (marker.startOffset == marker.endOffset) return LiveLine.Gone
+        val collapsed = marker.startOffset == marker.endOffset
+        // A marker that started on a blank line is collapsed by nature, not because its line was
+        // deleted; only a marker that collapsed after tracking a non-blank line signals deletion.
+        if (collapsed && !tracked.wasBlank) return LiveLine.Gone
         val line0 = marker.document.getLineNumber(marker.startOffset)
         return LiveLine.At(line0 + 1)
     }

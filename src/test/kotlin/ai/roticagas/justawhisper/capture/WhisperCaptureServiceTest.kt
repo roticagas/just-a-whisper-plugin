@@ -17,6 +17,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertThrows
 import java.awt.image.BufferedImage
+import java.io.IOException
 import java.nio.file.Files
 
 class WhisperCaptureServiceTest : BasePlatformTestCase() {
@@ -69,5 +70,23 @@ class WhisperCaptureServiceTest : BasePlatformTestCase() {
 
         assertEquals(listOf("attachments/${whisper.id}-01.png"), whisper.attachments)
         assertTrue(Files.exists(paths.resolveAttachment(whisper.attachments.single())))
+    }
+
+    fun testFailedSaveThrowsAndLeavesStoreEmpty() {
+        val root = Files.createTempDirectory("whisper-capture-test-fail")
+        val paths = WhisperPaths(root)
+        val failingRepository = object : WhisperRepository(paths, { ExcludeResult.ADDED }) {
+            override fun append(w: Whisper) = throw IOException("boom")
+        }
+        val store = WhisperStore(project, CoroutineScope(SupervisorJob()), failingRepository)
+        val target = CaptureTarget(where = null, document = null, line1 = null)
+
+        assertThrows(IOException::class.java) {
+            runBlocking { service(store, paths).captureHuman(target, "hello", How.TYPED) }
+        }
+        // WhisperStore swallows the IOException itself (Phase 1's contract: notify, leave state
+        // unchanged), so an empty store here is exactly what proves captureHuman noticed the
+        // write never landed and threw before anchors.track / returning a "saved" whisper.
+        assertEquals(emptyList<Whisper>(), store.whispers.value)
     }
 }

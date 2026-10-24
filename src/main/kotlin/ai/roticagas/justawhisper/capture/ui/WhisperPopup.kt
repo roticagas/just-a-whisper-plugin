@@ -37,6 +37,10 @@ object WhisperPopup {
         val headerLabel = JLabel(headerFor(target))
         val imagesPanel = JPanel(FlowLayout(FlowLayout.LEFT))
 
+        // Set and read only from the EDT (key listener, invokeLater callbacks): guards against a
+        // second Enter firing another save while the first one's IO is still in flight.
+        var saving = false
+
         fun refreshImages() {
             imagesPanel.removeAll()
             model.images.forEachIndexed { index, _ ->
@@ -57,8 +61,11 @@ object WhisperPopup {
         lateinit var popup: JBPopup
 
         fun save() {
+            if (saving) return
             model.text = textArea.text
             if (!model.canSave) return
+            saving = true
+            textArea.isEditable = false
             val captureService = project.service<WhisperCaptureService>()
             val cs = CoroutineScope(SupervisorJob())
             cs.launch {
@@ -67,6 +74,8 @@ object WhisperPopup {
                     ApplicationManager.getApplication().invokeLater { popup.cancel() }
                 } catch (e: Exception) {
                     ApplicationManager.getApplication().invokeLater {
+                        saving = false
+                        textArea.isEditable = true
                         NotificationGroupManager.getInstance()
                             .getNotificationGroup("Just A Whisper")
                             .createNotification(e.message ?: "Could not save whisper", NotificationType.ERROR)
@@ -101,7 +110,8 @@ object WhisperPopup {
             override fun keyPressed(e: KeyEvent) {
                 when {
                     e.keyCode == KeyEvent.VK_ENTER && e.isShiftDown -> {
-                        // Let the text area insert a newline normally.
+                        e.consume()
+                        textArea.replaceSelection("\n")
                     }
                     e.keyCode == KeyEvent.VK_ENTER -> {
                         e.consume()
@@ -127,7 +137,10 @@ object WhisperPopup {
             .createComponentPopupBuilder(root, textArea)
             .setRequestFocus(true)
             .setFocusable(true)
-            .setCancelOnClickOutside(true)
+            .setCancelOnClickOutside(false)
+            // The file chooser triggered by the 📎 button takes window focus; the popup must
+            // outlive that deactivation instead of closing (and discarding the typed text) under it.
+            .setCancelOnWindowDeactivation(false)
             .createPopup()
 
         if (editor != null) {
