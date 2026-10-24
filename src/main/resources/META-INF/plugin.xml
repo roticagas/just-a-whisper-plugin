@@ -1,0 +1,18 @@
+<!-- Plugin Configuration File. Read more: https://plugins.jetbrains.com/docs/intellij/plugin-configuration-file.html -->
+<idea-plugin>
+    <id>ai.roticagas.justawhisper</id>
+    <name>Just A Whisper</name>
+    <vendor>WhisperDev</vendor>
+
+    <!-- รองรับ JetBrains IDE ทุกตัว (IntelliJ, PyCharm, WebStorm, etc.) -->
+    <depends>com.intellij.modules.platform</depends>
+
+    <!-- ใช้โมดูล Git เพื่อทำ Diff และอ่าน Commit Hash -->
+    <depends>Git4Idea</depends>
+
+    <resource-bundle>messages.JustAWhisperBundle</resource-bundle>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <notificationGroup id="Just A Whisper" displayType="BALLOON"/>
+    </extensions>
+</idea-plugin>
