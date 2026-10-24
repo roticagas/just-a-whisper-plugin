@@ -4,9 +4,11 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.project.Project
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
 import java.time.Clock
 import java.time.Duration
 
@@ -16,6 +18,17 @@ class BreadcrumbLog(private val project: Project, private val cs: CoroutineScope
 
     private val _finds = MutableSharedFlow<Breadcrumb.FindPerformed>(extraBufferCapacity = 16)
     val finds: SharedFlow<Breadcrumb.FindPerformed> = _finds.asSharedFlow()
+
+    val pendingFind: PendingFindTracker = PendingFindTracker(Clock.systemUTC()) { record(it) }
+
+    init {
+        cs.launch {
+            while (true) {
+                delay(TICK_INTERVAL_MS)
+                pendingFind.tick()
+            }
+        }
+    }
 
     fun record(b: Breadcrumb) {
         buffer.record(b)
@@ -27,6 +40,8 @@ class BreadcrumbLog(private val project: Project, private val cs: CoroutineScope
     fun recent(within: Duration): List<Breadcrumb> = buffer.recent(within)
 
     companion object {
+        private const val TICK_INTERVAL_MS = 10_000L
+
         fun getInstance(project: Project): BreadcrumbLog = project.service()
     }
 }

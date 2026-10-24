@@ -19,6 +19,7 @@ class EditorBreadcrumbListener(private val project: Project) : CaretListener {
     override fun caretPositionChanged(event: CaretEvent) {
         val editor = event.editor
         if (editor.project !== project) return
+        BreadcrumbLog.getInstance(project).pendingFind.onNavigation()
         val path = relativePathOf(project, editor) ?: return
         val line1 = editor.caretModel.currentCaret.logicalPosition.line + 1
         BreadcrumbLog.getInstance(project).record(Breadcrumb.CaretMoved(Instant.now(), path, line1))
@@ -27,6 +28,7 @@ class EditorBreadcrumbListener(private val project: Project) : CaretListener {
     class Files : FileEditorManagerListener {
         override fun selectionChanged(event: FileEditorManagerEvent) {
             val project = event.manager.project
+            BreadcrumbLog.getInstance(project).pendingFind.onNavigation()
             val toFile = event.newFile ?: return
             val toPath = relativePathOf(project, toFile) ?: return
 

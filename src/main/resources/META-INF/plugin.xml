@@ -22,6 +22,11 @@
                    topic="com.intellij.openapi.fileEditor.FileEditorManagerListener"/>
     </projectListeners>
 
+    <applicationListeners>
+        <listener class="ai.roticagas.justawhisper.breadcrumb.SearchActionListener"
+                   topic="com.intellij.openapi.actionSystem.ex.AnActionListener"/>
+    </applicationListeners>
+
     <actions>
         <action id="JustAWhisper.Whisper" class="ai.roticagas.justawhisper.capture.WhisperAction" text="Whisper…">
             <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt shift W"/>
