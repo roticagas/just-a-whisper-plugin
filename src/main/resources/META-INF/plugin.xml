@@ -17,6 +17,11 @@
         <postStartupActivity implementation="ai.roticagas.justawhisper.startup.WhisperStartupActivity"/>
     </extensions>
 
+    <projectListeners>
+        <listener class="ai.roticagas.justawhisper.breadcrumb.EditorBreadcrumbListener$Files"
+                   topic="com.intellij.openapi.fileEditor.FileEditorManagerListener"/>
+    </projectListeners>
+
     <actions>
         <action id="JustAWhisper.Whisper" class="ai.roticagas.justawhisper.capture.WhisperAction" text="Whisper…">
             <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt shift W"/>

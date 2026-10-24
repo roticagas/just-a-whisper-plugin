@@ -1,7 +1,9 @@
 package ai.roticagas.justawhisper.startup
 
+import ai.roticagas.justawhisper.breadcrumb.EditorBreadcrumbListener
 import ai.roticagas.justawhisper.git.GitExclude
 import ai.roticagas.justawhisper.storage.WhisperStore
+import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.startup.ProjectActivity
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +14,8 @@ import java.nio.file.Path
 class WhisperStartupActivity : ProjectActivity {
     override suspend fun execute(project: Project) {
         WhisperStore.getInstance(project).reload()
+
+        EditorFactory.getInstance().eventMulticaster.addCaretListener(EditorBreadcrumbListener(project), project)
 
         val basePath = project.basePath ?: return
         val root = Path.of(basePath)
