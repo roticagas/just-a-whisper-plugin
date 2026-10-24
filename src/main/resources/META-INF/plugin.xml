@@ -14,5 +14,6 @@
 
     <extensions defaultExtensionNs="com.intellij">
         <notificationGroup id="Just A Whisper" displayType="BALLOON"/>
+        <postStartupActivity implementation="ai.roticagas.justawhisper.startup.WhisperStartupActivity"/>
     </extensions>
 </idea-plugin>
