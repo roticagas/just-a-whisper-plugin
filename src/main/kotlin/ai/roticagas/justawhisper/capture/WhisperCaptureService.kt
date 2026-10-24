@@ -1,6 +1,7 @@
 package ai.roticagas.justawhisper.capture
 
 import ai.roticagas.justawhisper.anchor.LiveAnchorRegistry
+import ai.roticagas.justawhisper.breadcrumb.BreadcrumbLog
 import ai.roticagas.justawhisper.model.AnchorType
 import ai.roticagas.justawhisper.model.How
 import ai.roticagas.justawhisper.model.Whisper
@@ -9,6 +10,7 @@ import ai.roticagas.justawhisper.model.WhisperKind
 import ai.roticagas.justawhisper.storage.AttachmentStore
 import ai.roticagas.justawhisper.storage.WhisperPaths
 import ai.roticagas.justawhisper.storage.WhisperStore
+import ai.roticagas.justawhisper.system.WhyGuesser
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.project.Project
@@ -16,6 +18,8 @@ import kotlinx.coroutines.CoroutineScope
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
+import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
@@ -28,10 +32,11 @@ class WhisperCaptureService(
     private val anchors: LiveAnchorRegistry,
     private val who: WhoProvider,
     private val attachmentStore: AttachmentStore?,
+    private val breadcrumbLog: BreadcrumbLog,
 ) {
     constructor(project: Project, cs: CoroutineScope) : this(
         project, cs, WhisperStore.getInstance(project), project.service(), WhoProvider.getInstance(project),
-        project.basePath?.let { AttachmentStore(WhisperPaths(Path.of(it))) },
+        project.basePath?.let { AttachmentStore(WhisperPaths(Path.of(it))) }, BreadcrumbLog.getInstance(project),
     )
 
     suspend fun captureHuman(
@@ -45,6 +50,11 @@ class WhisperCaptureService(
 
         val id = WhisperIds.next(ZonedDateTime.now())
         val attachments = if (images.isEmpty()) emptyList() else attachmentStore?.save(id, images) ?: emptyList()
+        val why = WhyGuesser.forHuman(
+            breadcrumbLog.recent(WHY_WINDOW),
+            target.where?.filePath,
+            Instant.now(),
+        )
 
         val whisper = Whisper(
             id = id,
@@ -55,7 +65,7 @@ class WhisperCaptureService(
             where = target.where,
             who = who.who(),
             how = how,
-            why = null,
+            why = why,
             attachments = attachments,
         )
         store.add(whisper)
@@ -99,4 +109,8 @@ class WhisperCaptureService(
     }
 
     private fun now(): String = OffsetDateTime.now().truncatedTo(ChronoUnit.SECONDS).toString()
+
+    companion object {
+        private val WHY_WINDOW: Duration = Duration.ofMinutes(5)
+    }
 }

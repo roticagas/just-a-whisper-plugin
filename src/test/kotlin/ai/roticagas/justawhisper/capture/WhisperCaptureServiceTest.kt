@@ -2,6 +2,8 @@ package ai.roticagas.justawhisper.capture
 
 import ai.roticagas.justawhisper.anchor.LiveAnchorRegistry
 import ai.roticagas.justawhisper.anchor.LiveLine
+import ai.roticagas.justawhisper.breadcrumb.Breadcrumb
+import ai.roticagas.justawhisper.breadcrumb.BreadcrumbLog
 import ai.roticagas.justawhisper.git.ExcludeResult
 import ai.roticagas.justawhisper.model.How
 import ai.roticagas.justawhisper.model.Whisper
@@ -19,6 +21,7 @@ import org.junit.Assert.assertThrows
 import java.awt.image.BufferedImage
 import java.io.IOException
 import java.nio.file.Files
+import java.time.Instant
 
 class WhisperCaptureServiceTest : BasePlatformTestCase() {
 
@@ -33,7 +36,10 @@ class WhisperCaptureServiceTest : BasePlatformTestCase() {
     private fun service(store: WhisperStore, paths: WhisperPaths? = null): WhisperCaptureService {
         val cs = CoroutineScope(SupervisorJob())
         val attachmentStore = paths?.let { AttachmentStore(it) }
-        return WhisperCaptureService(project, cs, store, project.service(), WhoProvider.getInstance(project), attachmentStore)
+        return WhisperCaptureService(
+            project, cs, store, project.service(), WhoProvider.getInstance(project), attachmentStore,
+            BreadcrumbLog.getInstance(project),
+        )
     }
 
     fun testPointCaptureStoresHumanTypedTrimmedWhoAndLiveAnchor() = runBlocking {
@@ -88,5 +94,17 @@ class WhisperCaptureServiceTest : BasePlatformTestCase() {
         // unchanged), so an empty store here is exactly what proves captureHuman noticed the
         // write never landed and threw before anchors.track / returning a "saved" whisper.
         assertEquals(emptyList<Whisper>(), store.whispers.value)
+    }
+
+    fun testCaptureHumanFillsWhyFromRecentFind() = runBlocking {
+        val (store, paths) = newStoreAndPaths()
+        val target = CaptureTarget(where = null, document = null, line1 = null)
+        BreadcrumbLog.getInstance(project).record(
+            Breadcrumb.FindPerformed(Instant.now(), How.FIND_USAGES, "docNo", null, null)
+        )
+
+        val whisper = service(store, paths).captureHuman(target, "hello", How.TYPED)
+
+        assertEquals("Following Find Usages: docNo", whisper.why)
     }
 }

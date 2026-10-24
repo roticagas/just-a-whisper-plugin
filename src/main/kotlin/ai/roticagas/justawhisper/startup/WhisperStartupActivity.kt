@@ -3,6 +3,8 @@ package ai.roticagas.justawhisper.startup
 import ai.roticagas.justawhisper.breadcrumb.EditorBreadcrumbListener
 import ai.roticagas.justawhisper.git.GitExclude
 import ai.roticagas.justawhisper.storage.WhisperStore
+import ai.roticagas.justawhisper.system.SystemWhisperGenerator
+import com.intellij.openapi.components.service
 import com.intellij.openapi.editor.EditorFactory
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.startup.ProjectActivity
@@ -16,6 +18,7 @@ class WhisperStartupActivity : ProjectActivity {
         WhisperStore.getInstance(project).reload()
 
         EditorFactory.getInstance().eventMulticaster.addCaretListener(EditorBreadcrumbListener(project), project)
+        project.service<SystemWhisperGenerator>().start()
 
         val basePath = project.basePath ?: return
         val root = Path.of(basePath)
