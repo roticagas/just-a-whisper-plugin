@@ -16,4 +16,12 @@
         <notificationGroup id="Just A Whisper" displayType="BALLOON"/>
         <postStartupActivity implementation="ai.roticagas.justawhisper.startup.WhisperStartupActivity"/>
     </extensions>
+
+    <actions>
+        <action id="JustAWhisper.Whisper" class="ai.roticagas.justawhisper.capture.WhisperAction" text="Whisper…">
+            <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt shift W"/>
+            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="meta alt shift W" replace-all="true"/>
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </action>
+    </actions>
 </idea-plugin>
