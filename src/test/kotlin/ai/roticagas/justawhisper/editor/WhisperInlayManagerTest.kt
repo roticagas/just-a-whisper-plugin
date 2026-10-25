@@ -1,0 +1,113 @@
+package ai.roticagas.justawhisper.editor
+
+import ai.roticagas.justawhisper.anchor.AnchorStatus
+import ai.roticagas.justawhisper.anchor.ResolvedAnchor
+import ai.roticagas.justawhisper.git.ExcludeResult
+import ai.roticagas.justawhisper.model.AnchorType
+import ai.roticagas.justawhisper.model.How
+import ai.roticagas.justawhisper.model.Whisper
+import ai.roticagas.justawhisper.model.WhisperKind
+import ai.roticagas.justawhisper.model.Where
+import ai.roticagas.justawhisper.storage.WhisperPaths
+import ai.roticagas.justawhisper.storage.WhisperRepository
+import ai.roticagas.justawhisper.storage.WhisperStore
+import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import java.nio.file.Files
+
+class WhisperInlayManagerTest : BasePlatformTestCase() {
+
+    private fun newStore(): WhisperStore {
+        val root = Files.createTempDirectory("whisper-inlay-test")
+        val paths = WhisperPaths(root)
+        val repository = WhisperRepository(paths) { ExcludeResult.ADDED }
+        return WhisperStore(project, CoroutineScope(SupervisorJob()), repository)
+    }
+
+    private fun pointWhisper(id: String, line: Int, what: String = "note") = Whisper(
+        id = id, kind = WhisperKind.HUMAN, anchorType = AnchorType.POINT,
+        what = what, timestamp = "2026-10-25T00:00:00Z", who = "roticagas", how = How.TYPED,
+        where = Where(filePath = "A.kt", originalLine = line, lineContentSnapshot = "line$line"),
+    )
+
+    private fun floatingWhisper(id: String, what: String = "floating note") = Whisper(
+        id = id, kind = WhisperKind.HUMAN, anchorType = AnchorType.FLOATING,
+        what = what, timestamp = "2026-10-25T00:00:00Z", who = "roticagas", how = How.TYPED,
+    )
+
+    private fun systemWhisper(id: String, line: Int, what: String = "system note") = Whisper(
+        id = id, kind = WhisperKind.SYSTEM, anchorType = AnchorType.POINT,
+        what = what, timestamp = "2026-10-25T00:00:00Z", who = "roticagas", how = How.FIND_USAGES,
+        where = Where(filePath = "A.kt", originalLine = line, lineContentSnapshot = "line$line"),
+    )
+
+    private fun manager(store: WhisperStore, anchors: Map<String, ResolvedAnchor>): WhisperInlayManager {
+        val cs = CoroutineScope(SupervisorJob())
+        return WhisperInlayManager(project, cs, store, MutableStateFlow(anchors))
+    }
+
+    private fun ourInlays(editor: com.intellij.openapi.editor.Editor) =
+        editor.inlayModel.getAfterLineEndElementsInRange(0, editor.document.textLength)
+            .filter { it.getUserData(WhisperInlayManager.WHISPER_INLAY_KEY) == true }
+
+    fun testPointWhisperShowsInlayAtLine() = runBlocking {
+        myFixture.configureByText("A.kt", "line1\nline2\nline3\n")
+        val store = newStore()
+        store.add(pointWhisper("w-1", line = 2))
+
+        manager(store, mapOf("w-1" to ResolvedAnchor(2, AnchorStatus.UNCHANGED))).refresh(myFixture.editor)
+
+        val inlays = ourInlays(myFixture.editor)
+        assertEquals(1, inlays.size)
+        assertEquals(myFixture.editor.document.getLineEndOffset(1), inlays.single().offset)
+    }
+
+    fun testFloatingAndSystemNoInlay() = runBlocking {
+        myFixture.configureByText("A.kt", "line1\nline2\nline3\n")
+        val store = newStore()
+        store.add(floatingWhisper("w-1"))
+        store.add(systemWhisper("w-2", line = 2))
+
+        manager(store, mapOf("w-2" to ResolvedAnchor(2, AnchorStatus.UNCHANGED))).refresh(myFixture.editor)
+
+        assertEquals(0, ourInlays(myFixture.editor).size)
+    }
+
+    fun testMarkdownStrippedInGhostText() = runBlocking {
+        myFixture.configureByText("A.kt", "line1\nline2\nline3\n")
+        val store = newStore()
+        store.add(pointWhisper("w-1", line = 2, what = "**ms** vs `s`"))
+
+        manager(store, mapOf("w-1" to ResolvedAnchor(2, AnchorStatus.UNCHANGED))).refresh(myFixture.editor)
+
+        val renderer = ourInlays(myFixture.editor).single().renderer as WhisperGhostRenderer
+        assertEquals("🍃 ms vs s", renderer.text)
+    }
+
+    fun testDeletedAnchorNoInlay() = runBlocking {
+        myFixture.configureByText("A.kt", "line1\nline2\nline3\n")
+        val store = newStore()
+        store.add(pointWhisper("w-1", line = 2))
+
+        manager(store, mapOf("w-1" to ResolvedAnchor(null, AnchorStatus.DELETED))).refresh(myFixture.editor)
+
+        assertEquals(0, ourInlays(myFixture.editor).size)
+    }
+
+    fun testDeleteRemovesInlay() = runBlocking {
+        myFixture.configureByText("A.kt", "line1\nline2\nline3\n")
+        val store = newStore()
+        store.add(pointWhisper("w-1", line = 2))
+        val mgr = manager(store, mapOf("w-1" to ResolvedAnchor(2, AnchorStatus.UNCHANGED)))
+        mgr.refresh(myFixture.editor)
+        assertEquals(1, ourInlays(myFixture.editor).size)
+
+        store.delete("w-1")
+        mgr.refresh(myFixture.editor)
+
+        assertEquals(0, ourInlays(myFixture.editor).size)
+    }
+}

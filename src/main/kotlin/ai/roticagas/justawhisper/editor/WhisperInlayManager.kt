@@ -1,0 +1,176 @@
+package ai.roticagas.justawhisper.editor
+
+import ai.roticagas.justawhisper.anchor.AnchorService
+import ai.roticagas.justawhisper.anchor.AnchorStatus
+import ai.roticagas.justawhisper.anchor.ResolvedAnchor
+import ai.roticagas.justawhisper.model.AnchorType
+import ai.roticagas.justawhisper.model.WhisperKind
+import ai.roticagas.justawhisper.storage.WhisperStore
+import ai.roticagas.justawhisper.text.MarkdownText
+import ai.roticagas.justawhisper.ui.TimelineViewModel
+import com.intellij.openapi.Disposable
+import com.intellij.openapi.components.Service
+import com.intellij.openapi.components.service
+import com.intellij.openapi.editor.DefaultLanguageHighlighterColors
+import com.intellij.openapi.editor.Editor
+import com.intellij.openapi.editor.EditorCustomElementRenderer
+import com.intellij.openapi.editor.EditorFactory
+import com.intellij.openapi.editor.Inlay
+import com.intellij.openapi.editor.colors.EditorFontType
+import com.intellij.openapi.editor.event.EditorFactoryEvent
+import com.intellij.openapi.editor.event.EditorFactoryListener
+import com.intellij.openapi.editor.event.EditorMouseEvent
+import com.intellij.openapi.editor.event.EditorMouseListener
+import com.intellij.openapi.editor.event.EditorMouseMotionListener
+import com.intellij.openapi.editor.markup.TextAttributes
+import com.intellij.openapi.fileEditor.FileDocumentManager
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.project.guessProjectDir
+import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.util.Key
+import com.intellij.openapi.vfs.VfsUtilCore
+import com.intellij.openapi.wm.ToolWindowManager
+import com.intellij.ui.HintHint
+import com.intellij.ui.LightweightHint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.launch
+import java.awt.Font
+import java.awt.Graphics
+import java.awt.Rectangle
+import javax.swing.JLabel
+
+@Service(Service.Level.PROJECT)
+class WhisperInlayManager(
+    private val project: Project,
+    private val cs: CoroutineScope,
+    private val store: WhisperStore,
+    private val anchors: StateFlow<Map<String, ResolvedAnchor>>,
+) {
+    constructor(project: Project, cs: CoroutineScope) : this(
+        project, cs, WhisperStore.getInstance(project), project.service<AnchorService>().anchors,
+    )
+
+    // Reacts to data changes for editors already open; a freshly opened editor gets its first
+    // refresh from Listener.editorCreated instead, synchronously, with no debounce.
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    fun start() {
+        cs.launch(start = CoroutineStart.UNDISPATCHED) {
+            combine(store.whispers, anchors) { _, _ -> Unit }
+                .debounce(300)
+                .collect { refreshOpenEditors() }
+        }
+    }
+
+    private fun refreshOpenEditors() {
+        EditorFactory.getInstance().allEditors.filter { it.project === project }.forEach(::refresh)
+    }
+
+    fun refresh(editor: Editor) {
+        val path = relativePathOf(editor) ?: return
+
+        editor.inlayModel.getAfterLineEndElementsInRange(0, editor.document.textLength)
+            .filter { it.getUserData(WHISPER_INLAY_KEY) == true }
+            .forEach { it.dispose() }
+
+        val resolvedAnchors = anchors.value
+        store.whispers.value
+            .filter { it.kind != WhisperKind.SYSTEM && it.anchorType == AnchorType.POINT }
+            .filter { it.where?.filePath == path }
+            .forEach { whisper ->
+                val anchor = resolvedAnchors[whisper.id]
+                if (anchor?.status == AnchorStatus.DELETED) return@forEach
+                val where = whisper.where ?: return@forEach
+                val line1 = anchor?.line ?: where.originalLine
+                val line0 = line1 - 1
+                if (line0 !in 0 until editor.document.lineCount) return@forEach
+
+                val offset = editor.document.getLineEndOffset(line0)
+                val plain = MarkdownText.toPlain(whisper.what)
+                val truncated = if (plain.length > 60) plain.take(60) + "…" else plain
+                val renderer = WhisperGhostRenderer(whisper.id, "🍃 $truncated", plain)
+                val inlay = editor.inlayModel.addAfterLineEndElement(offset, false, renderer)
+                inlay?.putUserData(WHISPER_INLAY_KEY, true)
+            }
+    }
+
+    private fun relativePathOf(editor: Editor): String? {
+        val file = FileDocumentManager.getInstance().getFile(editor.document) ?: return null
+        val projectDir = project.guessProjectDir() ?: return null
+        return VfsUtilCore.getRelativePath(file, projectDir, '/')
+    }
+
+    class Listener : EditorFactoryListener {
+        // EditorFactoryListener has no "editor disposable" of its own to hang the mouse
+        // listeners off; this map ties one per editor and releases it on editorReleased.
+        private val disposables = mutableMapOf<Editor, Disposable>()
+
+        override fun editorCreated(event: EditorFactoryEvent) {
+            val editor = event.editor
+            val project = editor.project ?: return
+
+            project.service<WhisperInlayManager>().refresh(editor)
+
+            val disposable = Disposer.newDisposable("WhisperInlayManager.Listener")
+            disposables[editor] = disposable
+            val mouseAdapter = GhostTextMouseAdapter(project)
+            editor.addEditorMouseListener(mouseAdapter, disposable)
+            editor.addEditorMouseMotionListener(mouseAdapter, disposable)
+        }
+
+        override fun editorReleased(event: EditorFactoryEvent) {
+            disposables.remove(event.editor)?.let { Disposer.dispose(it) }
+        }
+    }
+
+    companion object {
+        val WHISPER_INLAY_KEY: Key<Boolean> = Key.create("ai.roticagas.justawhisper.inlay")
+    }
+}
+
+/**
+ * Renders the D24-plain ghost-text line for one point whisper. [text] is the already-truncated,
+ * emoji-prefixed display string; [fullText] (plain, untruncated) backs the hover tooltip.
+ */
+class WhisperGhostRenderer(val whisperId: String, val text: String, val fullText: String) : EditorCustomElementRenderer {
+    override fun calcWidthInPixels(inlay: Inlay<*>): Int {
+        val editor = inlay.editor
+        return editor.contentComponent.getFontMetrics(font(editor)).stringWidth(text)
+    }
+
+    override fun paint(inlay: Inlay<*>, g: Graphics, targetRegion: Rectangle, textAttributes: TextAttributes) {
+        val editor = inlay.editor
+        val attrs = editor.colorsScheme.getAttributes(DefaultLanguageHighlighterColors.INLAY_DEFAULT)
+        g.color = attrs?.foregroundColor ?: editor.colorsScheme.defaultForeground
+        g.font = font(editor)
+        g.drawString(text, targetRegion.x, targetRegion.y + editor.ascent)
+    }
+
+    private fun font(editor: Editor): Font = editor.colorsScheme.getFont(EditorFontType.PLAIN).deriveFont(Font.ITALIC)
+}
+
+/** Hover shows the full whisper text; clicking opens the tool window and reveals that card. */
+private class GhostTextMouseAdapter(private val project: Project) : EditorMouseListener, EditorMouseMotionListener {
+    override fun mouseMoved(event: EditorMouseEvent) {
+        val renderer = ghostRendererAt(event) ?: return
+        val hint = LightweightHint(JLabel(renderer.fullText))
+        val point = event.mouseEvent.point
+        hint.show(event.editor.contentComponent, point.x, point.y, event.editor.contentComponent, HintHint(event.editor.contentComponent, point))
+    }
+
+    override fun mouseClicked(event: EditorMouseEvent) {
+        val renderer = ghostRendererAt(event) ?: return
+        ToolWindowManager.getInstance(project).getToolWindow("Just A Whisper")?.show {
+            project.service<TimelineViewModel>().reveal(renderer.whisperId)
+        }
+    }
+
+    private fun ghostRendererAt(event: EditorMouseEvent): WhisperGhostRenderer? {
+        val inlay = event.inlay ?: return null
+        if (inlay.getUserData(WhisperInlayManager.WHISPER_INLAY_KEY) != true) return null
+        return inlay.renderer as? WhisperGhostRenderer
+    }
+}

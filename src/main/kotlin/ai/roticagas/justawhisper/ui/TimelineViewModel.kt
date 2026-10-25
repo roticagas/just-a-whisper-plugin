@@ -15,9 +15,12 @@ import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.LocalFileSystem
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -34,6 +37,8 @@ class TimelineViewModel(val project: Project, private val cs: CoroutineScope) {
     val paths: WhisperPaths? = project.basePath?.let { WhisperPaths(Path.of(it)) }
 
     private val _expanded = MutableStateFlow<Set<String>>(emptySet())
+    private val _reveal = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val reveal: SharedFlow<String> = _reveal.asSharedFlow()
 
     val rows: StateFlow<List<TimelineRow>> =
         combine(store.whispers, anchorService.anchors, _expanded) { whispers, anchors, expanded ->
@@ -68,5 +73,9 @@ class TimelineViewModel(val project: Project, private val cs: CoroutineScope) {
 
     fun delete(id: String) {
         cs.launch { store.delete(id) }
+    }
+
+    fun reveal(id: String) {
+        cs.launch { _reveal.emit(id) }
     }
 }

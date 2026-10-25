@@ -27,6 +27,13 @@ fun TimelineScreen(vm: TimelineViewModel) {
         if (rows.isNotEmpty()) listState.animateScrollToItem(rows.size - 1)
     }
 
+    LaunchedEffect(vm) {
+        vm.reveal.collect { id ->
+            val index = rows.indexOfFirst { it.key == id }
+            if (index >= 0) listState.animateScrollToItem(index)
+        }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
         if (rows.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

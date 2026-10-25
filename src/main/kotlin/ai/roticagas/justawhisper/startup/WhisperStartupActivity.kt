@@ -2,6 +2,7 @@ package ai.roticagas.justawhisper.startup
 
 import ai.roticagas.justawhisper.breadcrumb.BreadcrumbLog
 import ai.roticagas.justawhisper.breadcrumb.EditorBreadcrumbListener
+import ai.roticagas.justawhisper.editor.WhisperInlayManager
 import ai.roticagas.justawhisper.git.GitExclude
 import ai.roticagas.justawhisper.storage.WhisperStore
 import ai.roticagas.justawhisper.system.SystemWhisperGenerator
@@ -24,6 +25,7 @@ class WhisperStartupActivity : ProjectActivity {
             EditorBreadcrumbListener(project), BreadcrumbLog.getInstance(project),
         )
         project.service<SystemWhisperGenerator>().start()
+        project.service<WhisperInlayManager>().start()
 
         val basePath = project.basePath ?: return
         val root = Path.of(basePath)

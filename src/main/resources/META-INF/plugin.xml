@@ -43,6 +43,7 @@
                     anchor="right"
                     factoryClass="ai.roticagas.justawhisper.ui.JustAWhisperToolWindowFactory"
                     icon="ai.roticagas.justawhisper.icons.JustAWhisperIcons.ToolWindow"/>
+        <editorFactoryListener implementation="ai.roticagas.justawhisper.editor.WhisperInlayManager$Listener"/>
     </extensions>
 
     <projectListeners>
