@@ -48,7 +48,7 @@ class WhisperJsonlTest {
     @Test
     fun `canonical fixture round-trips byte-identically`() {
         val text = File("schema/fixtures/v1-canonical.jsonl").readText()
-        assertEquals(3, WhisperJsonl.decode(text).whispers.size)
+        assertEquals(4, WhisperJsonl.decode(text).whispers.size)
         assertEquals(text, WhisperJsonl.encode(WhisperJsonl.decode(text)))
     }
 }

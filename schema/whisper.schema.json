@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://justawhisper.dev/schema/whisper-v1.json",
+  "title": "Just A Whisper record (v1)",
+  "type": "object",
+  "required": ["v", "id", "kind", "anchorType", "what", "when", "who", "attachments"],
+  "additionalProperties": true,
+  "properties": {
+    "v": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+    "kind": { "enum": ["human", "system", "machine"] },
+    "anchorType": { "enum": ["point", "floating"] },
+    "what": { "type": "string", "minLength": 1 },
+    "when": { "type": "string", "format": "date-time" },
+    "where": {
+      "type": "object",
+      "required": ["filePath", "originalLine", "lineContentSnapshot"],
+      "properties": {
+        "filePath": { "type": "string", "minLength": 1 },
+        "baseCommit": { "type": ["string", "null"] },
+        "originalLine": { "type": "integer", "minimum": 1 },
+        "baseLine": { "type": ["integer", "null"], "minimum": 1 },
+        "lineContentSnapshot": { "type": "string" }
+      }
+    },
+    "who": { "type": "string", "minLength": 1 },
+    "how": { "enum": ["typed", "voice", "find-usages", "find-text", null] },
+    "why": { "type": ["string", "null"] },
+    "attachments": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^attachments/[A-Za-z0-9._-]+\\.(png|jpg|jpeg|gif|bmp)$"
+      }
+    }
+  },
+  "if": { "properties": { "anchorType": { "const": "point" } } },
+  "then": { "required": ["where"] },
+  "else": { "not": { "required": ["where"] } }
+}

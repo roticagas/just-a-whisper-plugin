@@ -9,6 +9,7 @@ import java.time.OffsetDateTime
 enum class WhisperKind {
     @SerialName("human") HUMAN,
     @SerialName("system") SYSTEM,
+    @SerialName("machine") MACHINE,
 }
 
 @Serializable
@@ -44,7 +45,7 @@ data class Whisper(
     @SerialName("when") val timestamp: String,
     val where: Where? = null,
     val who: String,
-    val how: How,
+    val how: How? = null,
     val why: String? = null,
     val attachments: List<String> = emptyList(),
 )

@@ -24,15 +24,22 @@ object WhisperJsonl {
     }
 
     fun decode(text: String): JsonlDocument {
+        val seenIds = mutableSetOf<String>()
         val entries = text.split("\n")
             .filter { it.isNotBlank() }
             .map { line ->
-                try {
-                    JsonlEntry.Parsed(json.decodeFromString<Whisper>(line))
+                val whisper = try {
+                    json.decodeFromString<Whisper>(line)
                 } catch (_: SerializationException) {
-                    JsonlEntry.Raw(line)
+                    null
                 } catch (_: IllegalArgumentException) {
-                    JsonlEntry.Raw(line)
+                    null
+                }
+                when {
+                    whisper == null -> JsonlEntry.Raw(line)
+                    !WhisperValidator.isValid(whisper) -> JsonlEntry.Raw(line)
+                    !seenIds.add(whisper.id) -> JsonlEntry.Raw(line) // duplicate id: later occurrence is Raw
+                    else -> JsonlEntry.Parsed(whisper)
                 }
             }
         return JsonlDocument(entries)

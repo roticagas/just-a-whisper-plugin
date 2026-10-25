@@ -27,6 +27,7 @@ open class WhisperRepository(
         if (isFirst) {
             Files.createDirectories(paths.dir)
             runCatching { exclude(paths.projectRoot) }
+            runCatching { FormatGuideWriter(paths).ensure() }
         }
         val needsLeadingNewline = !isFirst && Files.size(paths.jsonl) > 0 && lastByte(paths.jsonl) != '\n'.code.toByte()
         val prefix = if (needsLeadingNewline) "\n" else ""

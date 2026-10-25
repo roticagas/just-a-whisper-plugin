@@ -167,12 +167,15 @@ fun NoteCard(
                 }
                 LocationLabel(whisper, anchor)
             }
-            Text(
-                whisper.how.chipLabel(),
-                modifier = Modifier
-                    .background(LocalContentColor.current.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 4.dp),
-            )
+            // Machine whispers have no `how` (Task 29 replaces this with an agent badge instead).
+            whisper.how?.let { how ->
+                Text(
+                    how.chipLabel(),
+                    modifier = Modifier
+                        .background(LocalContentColor.current.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 4.dp),
+                )
+            }
         }
 
         whisper.why?.let { why ->

@@ -5,6 +5,8 @@ import ai.roticagas.justawhisper.breadcrumb.BreadcrumbLog
 import ai.roticagas.justawhisper.breadcrumb.EditorBreadcrumbListener
 import ai.roticagas.justawhisper.editor.WhisperInlayManager
 import ai.roticagas.justawhisper.git.GitExclude
+import ai.roticagas.justawhisper.storage.FormatGuideWriter
+import ai.roticagas.justawhisper.storage.WhisperPaths
 import ai.roticagas.justawhisper.storage.WhisperStore
 import ai.roticagas.justawhisper.system.SystemWhisperGenerator
 import com.intellij.openapi.components.service
@@ -37,6 +39,7 @@ class WhisperStartupActivity : ProjectActivity {
         withContext(Dispatchers.IO) {
             if (Files.exists(whisperDir)) {
                 runCatching { GitExclude.ensureExcluded(root) }
+                runCatching { FormatGuideWriter(WhisperPaths(root)).ensure() }
             }
         }
     }

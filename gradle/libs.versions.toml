@@ -9,6 +9,7 @@ kotlinxSerializationJson = "1.8.1"
 commonmark = "0.24.0"
 whisperJni = "1.7.1"
 kotlinxCoroutinesTest = "1.10.1"
+jsonSchemaValidator = "1.5.1"
 
 [libraries]
 junit = { group = "junit", name = "junit", version.ref = "junit" }
@@ -17,6 +18,7 @@ kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 commonmark = { group = "org.commonmark", name = "commonmark", version.ref = "commonmark" }
 whisper-jni = { group = "io.github.givimad", name = "whisper-jni", version.ref = "whisperJni" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "kotlinxCoroutinesTest" }
+json-schema-validator = { group = "com.networknt", name = "json-schema-validator", version.ref = "jsonSchemaValidator" }
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }

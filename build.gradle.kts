@@ -24,6 +24,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.opentest4j)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.json.schema.validator)
     implementation(libs.commonmark)
     // Pulled forward from Task 22 (whose own brief lists this build.gradle.kts change): Task 21's
     // SttEval.kt needs it to compile at all, since it drives whisper.cpp directly for evaluation.
@@ -70,6 +71,13 @@ intellijPlatform {
 tasks {
     test {
         useJUnit()
+    }
+
+    processResources {
+        from("docs/whisper-format.md") {
+            into("whisper-format")
+            rename { "FORMAT.md" }
+        }
     }
 
     // Task 21: a developer-only benchmark against a local corpus (never user audio, never

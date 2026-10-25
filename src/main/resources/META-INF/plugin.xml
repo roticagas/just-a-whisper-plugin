@@ -69,5 +69,9 @@
             <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt shift V"/>
             <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="meta alt shift V" replace-all="true"/>
         </action>
+        <action id="JustAWhisper.CopyFormatForAi" class="ai.roticagas.justawhisper.capture.CopyFormatForAiAction"
+                text="Copy Whisper Instructions for AI">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
     </actions>
 </idea-plugin>
