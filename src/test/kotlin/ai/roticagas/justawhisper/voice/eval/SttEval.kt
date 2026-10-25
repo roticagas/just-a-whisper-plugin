@@ -82,8 +82,10 @@ object SttEval {
 
         for (clip in clips) {
             val params = WhisperFullParams()
+            // `detectLanguage = true` detects and returns WITHOUT transcribing — a different mode
+            // from `language = "auto"`, which detects and then transcribes. Setting it here would
+            // make every "auto" row in this table come back empty (Phase 6 review, I7).
             params.language = language
-            params.detectLanguage = language == "auto"
             if (usePrompt) params.initialPrompt = identifierPrompt(clip.expected)
 
             val startNanos = System.nanoTime()

@@ -25,8 +25,11 @@ object SttWorkerMain {
                 val (req, samples) = SttProtocol.readRequest(stdin) ?: return
                 val response = runCatching {
                     val params = WhisperFullParams()
+                    // `language = "auto"` alone makes whisper.cpp auto-detect and then transcribe.
+                    // `detectLanguage = true` is a DIFFERENT mode: detect the language and return
+                    // without transcribing at all — setting it here would make every "auto" request
+                    // come back empty. Never set it.
                     params.language = req.language
-                    params.detectLanguage = req.language == "auto"
                     if (req.prompt.isNotEmpty()) params.initialPrompt = req.prompt
                     val status = whisper.full(ctx, params, samples, samples.size)
                     check(status == 0) { "whisper.full returned $status" }

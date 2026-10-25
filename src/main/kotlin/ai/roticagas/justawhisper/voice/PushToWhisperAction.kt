@@ -18,7 +18,6 @@ import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.application.ApplicationManager
-import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.components.service
 import com.intellij.openapi.progress.ProgressIndicator
 import com.intellij.openapi.progress.Task
@@ -27,6 +26,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.guessProjectDir
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.wm.ToolWindowManager
 import git4idea.repo.GitRepositoryManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +36,7 @@ import java.awt.AWTEvent
 import java.awt.event.FocusEvent
 import java.awt.event.KeyEvent
 import java.awt.event.WindowEvent
-import java.nio.file.Path
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * `JustAWhisper.PushToWhisper` (D21): hold the shortcut to record, release to transcribe and save.
@@ -54,10 +54,12 @@ class PushToWhisperAction : DumbAwareAction() {
     )
 
     private val sttClient: SttClient get() = ApplicationManager.getApplication().service()
-    private val modelManager = ModelManager(modelsDir(), ModelManager.httpDownloader())
+    private val modelManager = ModelManager(ModelCatalog.modelsDir(), ModelManager.httpDownloader())
+    private val installInProgress = AtomicBoolean(false)
 
     @Volatile private var pendingPrompt: String = ""
     @Volatile private var activeProject: Project? = null
+    @Volatile private var shortcutKeyCode: Int? = null
     private var activeDisposable: com.intellij.openapi.Disposable? = null
 
     override fun actionPerformed(e: AnActionEvent) {
@@ -79,6 +81,11 @@ class PushToWhisperAction : DumbAwareAction() {
             PromptBuilder.prompt(PromptBuilder.identifiers(it.document.charsSequence, caretLine0))
         } ?: ""
 
+        // D21's shortcut is user-remappable; detect release of whatever key actually triggered
+        // this (and its modifiers), not a hard-coded VK_V (I4). Invocations with no backing
+        // KeyEvent (Find Action, a menu click) fall back to V + the usual modifiers.
+        shortcutKeyCode = (e.inputEvent as? KeyEvent)?.keyCode
+
         activeProject = project
         controller.press(target)
         if (controller.state.value == PttState.RECORDING) {
@@ -94,6 +101,7 @@ class PushToWhisperAction : DumbAwareAction() {
     override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
 
     private fun offerModelInstall(project: Project) {
+        if (!installInProgress.compareAndSet(false, true)) return // already downloading; don't start a second one
         val spec = ModelCatalog.DEFAULT
         val sizeMb = spec.sizeBytes / (1024 * 1024)
         val yes = Messages.showYesNoDialog(
@@ -103,13 +111,27 @@ class PushToWhisperAction : DumbAwareAction() {
             "Download Speech Model",
             Messages.getQuestionIcon(),
         )
-        if (yes != Messages.YES) return // declines; the next press asks again
+        if (yes != Messages.YES) {
+            installInProgress.set(false) // declined; the next press asks again
+            return
+        }
         object : Task.Backgroundable(project, "Downloading speech model", true) {
             override fun run(indicator: ProgressIndicator) {
                 indicator.isIndeterminate = false
-                modelManager.install(spec) { bytes ->
+                val result = modelManager.install(spec) { bytes ->
+                    indicator.checkCanceled()
                     indicator.fraction = bytes.toDouble() / spec.sizeBytes
                 }
+                ApplicationManager.getApplication().invokeLater {
+                    result.fold(
+                        onSuccess = { notify(project, "Speech model ready — hold the shortcut to try it.", NotificationType.INFORMATION) },
+                        onFailure = { e -> notify(project, "Speech model download failed: ${e.message}", NotificationType.ERROR) },
+                    )
+                }
+            }
+
+            override fun onFinished() {
+                installInProgress.set(false)
             }
         }.queue()
     }
@@ -141,7 +163,7 @@ class PushToWhisperAction : DumbAwareAction() {
         activeDisposable = disposable
     }
 
-    private fun isShortcutKey(keyCode: Int): Boolean = keyCode == KeyEvent.VK_V ||
+    private fun isShortcutKey(keyCode: Int): Boolean = keyCode == (shortcutKeyCode ?: KeyEvent.VK_V) ||
         keyCode == KeyEvent.VK_CONTROL || keyCode == KeyEvent.VK_ALT ||
         keyCode == KeyEvent.VK_SHIFT || keyCode == KeyEvent.VK_META
 
@@ -177,7 +199,9 @@ class PushToWhisperAction : DumbAwareAction() {
                     .createNotification("🍃 Whispered: $preview", NotificationType.INFORMATION)
                 notification.addAction(
                     NotificationAction.createSimple("Edit") {
-                        project.service<TimelineViewModel>().reveal(whisper.id)
+                        ToolWindowManager.getInstance(project).getToolWindow("Just A Whisper")?.show {
+                            project.service<TimelineViewModel>().reveal(whisper.id)
+                        }
                     },
                 )
                 notification.addAction(
@@ -199,5 +223,4 @@ class PushToWhisperAction : DumbAwareAction() {
         }
     }
 
-    private fun modelsDir(): Path = Path.of(PathManager.getSystemPath(), "just-a-whisper", "models")
 }
