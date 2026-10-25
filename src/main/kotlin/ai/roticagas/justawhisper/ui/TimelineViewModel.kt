@@ -1,0 +1,66 @@
+package ai.roticagas.justawhisper.ui
+
+import ai.roticagas.justawhisper.anchor.AnchorService
+import ai.roticagas.justawhisper.anchor.AnchorStatus
+import ai.roticagas.justawhisper.capture.CaptureTarget
+import ai.roticagas.justawhisper.capture.WhisperCaptureService
+import ai.roticagas.justawhisper.model.AnchorType
+import ai.roticagas.justawhisper.model.How
+import ai.roticagas.justawhisper.model.Whisper
+import ai.roticagas.justawhisper.storage.WhisperStore
+import com.intellij.openapi.components.Service
+import com.intellij.openapi.components.service
+import com.intellij.openapi.fileEditor.OpenFileDescriptor
+import com.intellij.openapi.project.Project
+import com.intellij.openapi.vfs.LocalFileSystem
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+@Service(Service.Level.PROJECT)
+class TimelineViewModel(private val project: Project, private val cs: CoroutineScope) {
+    private val store = WhisperStore.getInstance(project)
+    private val anchorService = project.service<AnchorService>()
+    private val captureService = project.service<WhisperCaptureService>()
+
+    private val _expanded = MutableStateFlow<Set<String>>(emptySet())
+
+    val rows: StateFlow<List<TimelineRow>> =
+        combine(store.whispers, anchorService.anchors, _expanded) { whispers, anchors, expanded ->
+            TimelineRows.build(whispers, anchors, expanded)
+        }.stateIn(cs, SharingStarted.Eagerly, emptyList())
+
+    fun toggleGroup(key: String) {
+        _expanded.value = if (key in _expanded.value) _expanded.value - key else _expanded.value + key
+    }
+
+    fun navigate(w: Whisper) {
+        if (w.anchorType == AnchorType.FLOATING) return
+        val where = w.where ?: return
+        val anchor = anchorService.anchors.value[w.id]
+        if (anchor?.status == AnchorStatus.DELETED) return
+
+        val line1 = anchor?.line ?: where.originalLine
+        val basePath = project.basePath ?: return
+        val file = LocalFileSystem.getInstance().findFileByPath("$basePath/${where.filePath}") ?: return
+        OpenFileDescriptor(project, file, line1 - 1, 0).navigate(true)
+    }
+
+    fun submitFloating(text: String) {
+        if (text.isBlank()) return
+        cs.launch { captureService.captureHuman(CaptureTarget(where = null, document = null, line1 = null), text, How.TYPED) }
+    }
+
+    fun edit(id: String, newText: String) {
+        if (newText.isBlank()) return
+        cs.launch { store.update(id) { it.copy(what = newText) } }
+    }
+
+    fun delete(id: String) {
+        cs.launch { store.delete(id) }
+    }
+}
