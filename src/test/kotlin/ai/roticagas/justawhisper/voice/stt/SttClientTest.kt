@@ -9,6 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -56,13 +57,42 @@ class SttClientTest {
         assertTrue("worker tmp dir not empty: $entries", entries.isEmpty())
     }
 
-    private fun echoCommand(crashAfter: Int? = null): (Path) -> List<String> = { modelPath ->
-        val javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString()
-        val args = mutableListOf(
-            javaBin, "-cp", System.getProperty("java.class.path"),
-            "ai.roticagas.justawhisper.voice.stt.EchoWorker", modelPath.toString(),
+    @Test
+    fun `a hung worker times out, is killed, and reports failure instead of hanging forever`() {
+        val workerTmpRoot = tmp.newFolder("worker-tmp-${System.nanoTime()}").toPath()
+        val cs = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val client = SttClient(cs, Path.of("unused-model.bin"), workerTmpRoot, workerCommand("HangingWorker"), responseTimeoutMs = 200L)
+
+        val result = runBlocking { client.transcribe(FloatArray(10), "th", "") }
+
+        assertTrue("expected failure, got $result", result.isFailure)
+        client.dispose()
+    }
+
+    @Test
+    fun `the production worker classpath resolves to real jars`() {
+        val classpath = SttClient.workerClasspath()
+        val entries = classpath.split(File.pathSeparator).filter { it.isNotBlank() }
+
+        assertTrue("expected multiple classpath entries, got: $entries", entries.size >= 3)
+        entries.forEach { entry -> assertTrue("missing jar: $entry", File(entry).exists()) }
+        assertTrue(
+            "expected a whisper-jni jar among: $entries",
+            entries.any { it.contains("whisper-jni", ignoreCase = true) },
         )
+    }
+
+    private fun echoCommand(crashAfter: Int? = null): (Path) -> List<String> = { modelPath ->
+        val args = workerCommand("EchoWorker")(modelPath).toMutableList()
         if (crashAfter != null) args += crashAfter.toString()
         args
+    }
+
+    private fun workerCommand(mainClassSimpleName: String): (Path) -> List<String> = { modelPath ->
+        val javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString()
+        listOf(
+            javaBin, "-cp", System.getProperty("java.class.path"),
+            "ai.roticagas.justawhisper.voice.stt.$mainClassSimpleName", modelPath.toString(),
+        )
     }
 }

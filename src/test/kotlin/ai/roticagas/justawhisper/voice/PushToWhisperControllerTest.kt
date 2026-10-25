@@ -3,9 +3,13 @@
 package ai.roticagas.justawhisper.voice
 
 import ai.roticagas.justawhisper.capture.CaptureTarget
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -236,5 +240,66 @@ class PushToWhisperControllerTest {
         assertEquals(1, log.size)
         assertTrue(log[0].first is PttOutcome.Failed)
         assertEquals(target, log[0].second)
+    }
+
+    @Test
+    fun `releasing a multi-key chord only transcribes once`() = runTest {
+        val mic = FakeMicLine()
+        val capture = AudioCapture { mic }
+        var transcribeCalls = 0
+        val (log, onResult) = results()
+        val controller = PushToWhisperController(
+            this, { currentTime }, capture,
+            { transcribeCalls++; Result.success("x") }, onResult,
+        )
+
+        controller.press(target)
+        advanceTimeBy(500)
+        // One chord release delivers KEY_RELEASED for V, then Shift, Alt, Meta/Ctrl.
+        controller.release()
+        controller.release()
+        controller.release()
+        controller.release()
+        advanceUntilIdle()
+
+        assertEquals(PttState.IDLE, controller.state.value)
+        assertEquals(1, transcribeCalls)
+        assertEquals(1, log.size)
+    }
+
+    @Test
+    fun `cancel during TRANSCRIBING discards a stale result and does not corrupt the next session`() = runTest {
+        val mic = FakeMicLine()
+        val capture = AudioCapture { mic }
+        val (log, onResult) = results()
+        // A transcribe that ignores cancellation, like a blocking native call would: it keeps
+        // running (and will still complete) even after the enclosing coroutine is cancelled.
+        val controller = PushToWhisperController(
+            this, { currentTime }, capture,
+            { withContext(NonCancellable) { delay(5_000); Result.success("stale text") } }, onResult,
+        )
+
+        controller.press(target)
+        advanceTimeBy(500)
+        controller.release()
+        advanceTimeBy(TAIL_MS_FOR_TEST) // tail fires; now TRANSCRIBING, blocked inside the fake transcribe
+        runCurrent()
+        assertEquals(PttState.TRANSCRIBING, controller.state.value)
+
+        controller.cancel()
+        assertEquals(PttState.IDLE, controller.state.value)
+        assertTrue(mic.closed)
+        assertEquals(listOf(PttOutcome.Cancelled to target), log)
+
+        // The stale "transcribe" (started before cancel) finishes later; it must not fire a second
+        // onResult, flip the state again, or otherwise clobber whatever session comes next.
+        advanceUntilIdle()
+
+        assertEquals(PttState.IDLE, controller.state.value)
+        assertEquals(listOf(PttOutcome.Cancelled to target), log)
+    }
+
+    private companion object {
+        const val TAIL_MS_FOR_TEST = PushToWhisperController.TAIL_MS
     }
 }
