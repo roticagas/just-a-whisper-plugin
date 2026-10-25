@@ -24,6 +24,9 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.opentest4j)
     implementation(libs.commonmark)
+    // Pulled forward from Task 22 (whose own brief lists this build.gradle.kts change): Task 21's
+    // SttEval.kt needs it to compile at all, since it drives whisper.cpp directly for evaluation.
+    implementation(libs.whisper.jni)
 
     intellijPlatform {
         intellijIdeaCommunity(libs.versions.intellijPlatform.get())
@@ -66,5 +69,15 @@ intellijPlatform {
 tasks {
     test {
         useJUnit()
+    }
+
+    // Task 21: a developer-only benchmark against a local corpus (never user audio, never
+    // committed) — deliberately not part of `test`, since it can't run in CI and needs real
+    // recordings + downloaded model files on the machine running it.
+    register<JavaExec>("sttEval") {
+        group = "verification"
+        description = "Runs the STT engine evaluation (Task 21) against a local corpus. Not part of `test`."
+        classpath = sourceSets.test.get().runtimeClasspath
+        mainClass.set("ai.roticagas.justawhisper.voice.eval.SttEval")
     }
 }

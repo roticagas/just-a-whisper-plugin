@@ -7,12 +7,14 @@ junit = "4.13.2"
 opentest4j = "1.3.0"
 kotlinxSerializationJson = "1.8.1"
 commonmark = "0.24.0"
+whisperJni = "1.7.1"
 
 [libraries]
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 opentest4j = { group = "org.opentest4j", name = "opentest4j", version.ref = "opentest4j" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
 commonmark = { group = "org.commonmark", name = "commonmark", version.ref = "commonmark" }
+whisper-jni = { group = "io.github.givimad", name = "whisper-jni", version.ref = "whisperJni" }
 
 [plugins]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
