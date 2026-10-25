@@ -4,17 +4,43 @@
     <name>Just A Whisper</name>
     <vendor>WhisperDev</vendor>
 
+    <description><![CDATA[
+        Speak short notes while reading code — typed or whispered — without touching your
+        source files or your team's Git history. Each note anchors to the line you were on,
+        follows it across edits and commits, and lives in a lightweight timeline alongside
+        notes the IDE generates for you automatically from Find Usages and Find in Files.
+    ]]></description>
+
     <!-- รองรับ JetBrains IDE ทุกตัว (IntelliJ, PyCharm, WebStorm, etc.) -->
     <depends>com.intellij.modules.platform</depends>
 
     <!-- ใช้โมดูล Git เพื่อทำ Diff และอ่าน Commit Hash -->
     <depends>Git4Idea</depends>
 
+    <!-- Bundled Jewel/Compose modules for build 252 (2025.2), matching the Gradle-side
+         intellijPlatform { composeUI() } dependency in build.gradle.kts. There is no single
+         official "Compose / Jewel" plugin.xml doc page as of this writing; this exact module
+         list is taken from IntelliJPlatformDependenciesHelper.addComposeUiDependencies() in the
+         IntelliJ Platform Gradle Plugin source and cross-checked against JetBrains' own
+         rock3r/jewel-ijp-template sample plugin.xml. -->
+    <dependencies>
+        <module name="intellij.libraries.skiko"/>
+        <module name="intellij.platform.compose"/>
+        <module name="intellij.libraries.compose.foundation.desktop"/>
+        <module name="intellij.platform.jewel.foundation"/>
+        <module name="intellij.platform.jewel.ui"/>
+        <module name="intellij.platform.jewel.ideLafBridge"/>
+    </dependencies>
+
     <resource-bundle>messages.JustAWhisperBundle</resource-bundle>
 
     <extensions defaultExtensionNs="com.intellij">
         <notificationGroup id="Just A Whisper" displayType="BALLOON"/>
         <postStartupActivity implementation="ai.roticagas.justawhisper.startup.WhisperStartupActivity"/>
+        <toolWindow id="Just A Whisper"
+                    anchor="right"
+                    factoryClass="ai.roticagas.justawhisper.ui.JustAWhisperToolWindowFactory"
+                    icon="ai.roticagas.justawhisper.icons.JustAWhisperIcons.ToolWindow"/>
     </extensions>
 
     <projectListeners>
