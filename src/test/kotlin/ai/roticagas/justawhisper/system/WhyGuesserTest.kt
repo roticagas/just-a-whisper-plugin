@@ -16,7 +16,7 @@ class WhyGuesserTest {
     @Test
     fun `human after recent find usages`() {
         val find = Breadcrumb.FindPerformed(now.minusSeconds(120), How.FIND_USAGES, "docNo", null, null)
-        assertEquals("Following Find Usages: docNo", WhyGuesser.forHuman(listOf(find), null, now))
+        assertEquals("Following Find Usages: `docNo`", WhyGuesser.forHuman(listOf(find), null, now))
     }
 
     @Test
@@ -28,13 +28,13 @@ class WhyGuesserTest {
     @Test
     fun `human point arrived from other file`() {
         val switch = Breadcrumb.FileSwitched(now.minusSeconds(60), "src/Other.kt", 12, "src/A.kt")
-        assertEquals("Arrived from Other.kt:12", WhyGuesser.forHuman(listOf(switch), "src/A.kt", now))
+        assertEquals("Arrived from `Other.kt:12`", WhyGuesser.forHuman(listOf(switch), "src/A.kt", now))
     }
 
     @Test
     fun `arrived from line number is not thousands-separated`() {
         val switch = Breadcrumb.FileSwitched(now.minusSeconds(60), "src/Other.kt", 1234, "src/A.kt")
-        assertEquals("Arrived from Other.kt:1234", WhyGuesser.forHuman(listOf(switch), "src/A.kt", now))
+        assertEquals("Arrived from `Other.kt:1234`", WhyGuesser.forHuman(listOf(switch), "src/A.kt", now))
     }
 
     @Test
@@ -42,7 +42,7 @@ class WhyGuesserTest {
         val switch = Breadcrumb.FileSwitched(now.minusSeconds(60), "src/Other.kt", 12, "src/A.kt")
         val find = Breadcrumb.FindPerformed(now.minusSeconds(30), How.FIND_TEXT, "TokenService", null, null)
         assertEquals(
-            "Following Find Text: TokenService",
+            "Following Find Text: `TokenService`",
             WhyGuesser.forHuman(listOf(switch, find), "src/A.kt", now),
         )
     }
@@ -61,7 +61,7 @@ class WhyGuesserTest {
             what = "note", timestamp = now.minusSeconds(600).toString(), who = "roticagas", how = How.TYPED,
         )
         assertEquals(
-            "Tracing docNo after w-20261024-183000-a7k",
+            "Tracing `docNo` after w-20261024-183000-a7k",
             WhyGuesser.forSystem(find, human, null, now),
         )
     }
@@ -71,9 +71,15 @@ class WhyGuesserTest {
         val find = Breadcrumb.FindPerformed(now, How.FIND_USAGES, "docNo", null, null)
         val previousFind = Breadcrumb.FindPerformed(now.minusSeconds(600), How.FIND_TEXT, "TokenService", null, null)
         assertEquals(
-            "Tracing docNo after Find Text: TokenService",
+            "Tracing `docNo` after Find Text: `TokenService`",
             WhyGuesser.forSystem(find, null, previousFind, now),
         )
+    }
+
+    @Test
+    fun `query with markdown chars is code-spanned`() {
+        val find = Breadcrumb.FindPerformed(now.minusSeconds(60), How.FIND_TEXT, "a*b*", null, null)
+        assertEquals("Following Find Text: `a*b*`", WhyGuesser.forHuman(listOf(find), null, now))
     }
 
     @Test

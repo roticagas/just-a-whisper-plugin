@@ -46,7 +46,7 @@ class SystemWhisperGeneratorTest : BasePlatformTestCase() {
 
         val first = store.whispers.value.single()
         assertEquals(WhisperKind.SYSTEM, first.kind)
-        assertEquals("Find Usages: docNo", first.what)
+        assertEquals("Find Usages: `docNo`", first.what)
         assertEquals(How.FIND_USAGES, first.how)
 
         // Emitting the same query again (well within the 2-minute dedup window) adds nothing.

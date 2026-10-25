@@ -105,6 +105,6 @@ class WhisperCaptureServiceTest : BasePlatformTestCase() {
 
         val whisper = service(store, paths).captureHuman(target, "hello", How.TYPED)
 
-        assertEquals("Following Find Usages: docNo", whisper.why)
+        assertEquals("Following Find Usages: `docNo`", whisper.why)
     }
 }

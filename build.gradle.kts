@@ -23,6 +23,7 @@ dependencies {
     testImplementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
     testImplementation(libs.opentest4j)
+    implementation(libs.commonmark)
 
     intellijPlatform {
         intellijIdeaCommunity(libs.versions.intellijPlatform.get())

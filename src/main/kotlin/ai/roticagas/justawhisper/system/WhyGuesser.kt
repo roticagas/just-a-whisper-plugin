@@ -5,6 +5,7 @@ import ai.roticagas.justawhisper.breadcrumb.Breadcrumb
 import ai.roticagas.justawhisper.model.How
 import ai.roticagas.justawhisper.model.Whisper
 import ai.roticagas.justawhisper.model.instant
+import ai.roticagas.justawhisper.text.MarkdownText
 import java.time.Duration
 import java.time.Instant
 
@@ -26,10 +27,8 @@ object WhyGuesser {
                 .maxByOrNull { it.at }
             if (switch != null) {
                 val fileName = switch.fromPath!!.substringAfterLast('/')
-                // Pass a String, not an Int: DynamicBundle formats Number args through
-                // MessageFormat/NumberFormat, which would insert thousands separators (1,234).
                 val lineText = switch.fromLine1?.toString() ?: "?"
-                return JustAWhisperBundle.message("why.arrivedFrom", fileName, lineText)
+                return JustAWhisperBundle.message("why.arrivedFrom", MarkdownText.codeSpan("$fileName:$lineText"))
             }
         }
 
@@ -43,23 +42,29 @@ object WhyGuesser {
         now: Instant,
     ): String? {
         if (lastHuman != null && Duration.between(lastHuman.instant, now) <= SYSTEM_WINDOW) {
-            return JustAWhisperBundle.message("why.tracingAfter", find.query, lastHuman.id)
+            // The whisper id is already a plain token (not user-authored Markdown), so it is
+            // never code-spanned — only find.query, a raw user-visible value, needs that.
+            return JustAWhisperBundle.message("why.tracingAfter", MarkdownText.codeSpan(find.query), lastHuman.id)
         }
         if (previousFind != null && Duration.between(previousFind.at, now) <= SYSTEM_WINDOW) {
-            return JustAWhisperBundle.message("why.tracingAfter", find.query, whatFor(previousFind))
+            // whatFor(previousFind) already contains a code span from its own query; passing it
+            // through codeSpan again would double-fence it.
+            return JustAWhisperBundle.message(
+                "why.tracingAfter", MarkdownText.codeSpan(find.query), whatFor(previousFind)
+            )
         }
         return null
     }
 
     fun whatFor(find: Breadcrumb.FindPerformed): String = when (find.how) {
-        How.FIND_USAGES -> JustAWhisperBundle.message("what.findUsages", find.query)
-        How.FIND_TEXT -> JustAWhisperBundle.message("what.findText", find.query)
+        How.FIND_USAGES -> JustAWhisperBundle.message("what.findUsages", MarkdownText.codeSpan(find.query))
+        How.FIND_TEXT -> JustAWhisperBundle.message("what.findText", MarkdownText.codeSpan(find.query))
         else -> find.query
     }
 
     private fun whyForFind(find: Breadcrumb.FindPerformed): String? = when (find.how) {
-        How.FIND_USAGES -> JustAWhisperBundle.message("why.followingFindUsages", find.query)
-        How.FIND_TEXT -> JustAWhisperBundle.message("why.followingFindText", find.query)
+        How.FIND_USAGES -> JustAWhisperBundle.message("why.followingFindUsages", MarkdownText.codeSpan(find.query))
+        How.FIND_TEXT -> JustAWhisperBundle.message("why.followingFindText", MarkdownText.codeSpan(find.query))
         else -> null
     }
 }
