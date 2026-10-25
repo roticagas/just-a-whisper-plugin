@@ -1,5 +1,6 @@
 package ai.roticagas.justawhisper.startup
 
+import ai.roticagas.justawhisper.anchor.AnchorService
 import ai.roticagas.justawhisper.breadcrumb.BreadcrumbLog
 import ai.roticagas.justawhisper.breadcrumb.EditorBreadcrumbListener
 import ai.roticagas.justawhisper.editor.WhisperInlayManager
@@ -23,6 +24,9 @@ class WhisperStartupActivity : ProjectActivity {
         // disposed at the same point in the project's lifecycle, without that anti-pattern.
         EditorFactory.getInstance().eventMulticaster.addCaretListener(
             EditorBreadcrumbListener(project), BreadcrumbLog.getInstance(project),
+        )
+        EditorFactory.getInstance().eventMulticaster.addDocumentListener(
+            project.service<AnchorService>(), BreadcrumbLog.getInstance(project),
         )
         project.service<SystemWhisperGenerator>().start()
         project.service<WhisperInlayManager>().start()

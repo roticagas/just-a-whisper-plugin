@@ -6,6 +6,8 @@ import java.nio.file.Path
 /** In-memory [GitContentSource] test double: no real git process, every lookup is a map get. */
 class FakeGitContentSource(private val repoRoot: Path) : GitContentSource {
     var repoFound: Boolean = true
+    var diffCalls: Int = 0
+        private set
     private val heads = mutableMapOf<Path, String?>()
     private val contents = mutableMapOf<Pair<String, String>, String>()
     private val diffs = mutableMapOf<String, String?>()
@@ -31,8 +33,10 @@ class FakeGitContentSource(private val repoRoot: Path) : GitContentSource {
     override fun head(repoRoot: Path): String? = heads[repoRoot]
     override fun fileAt(repoRoot: Path, rev: String, relPath: String): String? = contents[rev to relPath]
 
-    override fun diff(repoRoot: Path, base: String, current: String, relPath: String, renamedTo: String?): String? =
-        diffs["$base|$current|${renamedTo ?: relPath}"]
+    override fun diff(repoRoot: Path, base: String, current: String, relPath: String, renamedTo: String?): String? {
+        diffCalls++
+        return diffs["$base|$current|${renamedTo ?: relPath}"]
+    }
 
     override fun renames(repoRoot: Path, base: String, current: String): Map<String, String>? =
         renameMaps["$base|$current"]

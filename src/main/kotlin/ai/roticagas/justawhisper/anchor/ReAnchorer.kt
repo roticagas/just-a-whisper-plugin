@@ -18,6 +18,10 @@ class ReAnchorer(private val store: WhisperStore, private val git: GitContentSou
             val whisper = whispersById[id] ?: continue
             val where = whisper.where ?: continue
             val line = anchor.line ?: continue
+            // `resolved` may span every whisper in the project (Task 20 passes the output of a
+            // full refresh()); in a multi-repo project that includes whispers from OTHER repos,
+            // which this repoRoot/newHead pair says nothing about.
+            if (git.repoRootFor(repoRoot.resolve(where.filePath)) != repoRoot) continue
 
             val baseUnreadable = where.baseCommit?.let { git.fileAt(repoRoot, it, where.filePath) == null } ?: true
             if (where.baseLine != null && !baseUnreadable) continue

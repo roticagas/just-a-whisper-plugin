@@ -49,6 +49,8 @@
     <projectListeners>
         <listener class="ai.roticagas.justawhisper.breadcrumb.EditorBreadcrumbListener$Files"
                    topic="com.intellij.openapi.fileEditor.FileEditorManagerListener"/>
+        <listener class="ai.roticagas.justawhisper.anchor.AnchorServiceRepoListener"
+                   topic="git4idea.repo.GitRepositoryChangeListener"/>
     </projectListeners>
 
     <applicationListeners>
