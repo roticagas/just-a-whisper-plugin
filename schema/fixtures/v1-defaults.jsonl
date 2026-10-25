@@ -1,0 +1,3 @@
+{"id":"w-20261026-010000-aaa","kind":"machine","anchorType":"floating","what":"no v, no attachments, how is null","when":"2026-10-26T01:00:00+07:00","who":"claude-code","how":null}
+{"v":1,"id":"w-20261026-010001-bbb","kind":"human","anchorType":"point","what":"nested nulls","when":"2026-10-26T01:00:01+07:00","where":{"filePath":"a.kt","baseCommit":null,"originalLine":5,"baseLine":null,"lineContentSnapshot":"x"},"who":"roticagas","how":"typed","why":null,"attachments":[]}
+{"v":1,"id":"w-20261026-010002-ccc","kind":"system","anchorType":"floating","what":"where is null","when":"2026-10-26T01:00:02+07:00","where":null,"who":"roticagas","how":"find-usages","attachments":[]}

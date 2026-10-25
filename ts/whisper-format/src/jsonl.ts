@@ -1,5 +1,5 @@
 import type { JsonlDocument, JsonlEntry, Whisper } from "./types.js";
-import { isValid } from "./validate.js";
+import { isBlank, isValid, normalizeWhisper } from "./validate.js";
 
 function tryParse(line: string): unknown {
   try {
@@ -13,7 +13,7 @@ const PARSE_FAILED = Symbol("parse-failed");
 function classify(line: string, seenIds: Set<string>): JsonlEntry {
   const parsed = tryParse(line);
   if (parsed !== PARSE_FAILED && isValid(parsed, seenIds)) {
-    return { kind: "parsed", whisper: parsed };
+    return { kind: "parsed", whisper: normalizeWhisper(parsed as Record<string, unknown>) };
   }
   return { kind: "raw", line };
 }
@@ -33,7 +33,7 @@ export function decode(text: string): JsonlDocument {
 
   const entries: JsonlEntry[] = [];
   for (const line of completeLines) {
-    if (line.trim().length === 0) continue;
+    if (isBlank(line)) continue;
     entries.push(classify(line, seenIds));
   }
 
@@ -41,7 +41,7 @@ export function decode(text: string): JsonlDocument {
   if (tailCandidate !== undefined) {
     const parsed = tryParse(tailCandidate);
     if (parsed !== PARSE_FAILED && isValid(parsed, seenIds)) {
-      entries.push({ kind: "parsed", whisper: parsed });
+      entries.push({ kind: "parsed", whisper: normalizeWhisper(parsed as Record<string, unknown>) });
     } else {
       pendingTail = tailCandidate;
     }

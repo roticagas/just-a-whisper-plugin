@@ -7,7 +7,11 @@ function pad2(n: number): string {
 /**
  * Mirrors WhisperIds.next: `w-yyyyMMdd-HHmmss-xxx`, `xxx` three random lowercase base36 chars,
  * retried on collision. `tzOffsetMinutes` is minutes to ADD to `now` (UTC) to get local wall-clock
- * time — e.g. `+420` for `+07:00` — since a plain JS `Date` carries no timezone of its own.
+ * time — e.g. `+420` for `+07:00`, i.e. `-now.getTimezoneOffset()` for the host's own current
+ * local offset (JS's `getTimezoneOffset()` returns the opposite sign, and only the offset in
+ * effect at `now`, which can differ from the current moment's across a DST transition) — since a
+ * plain JS `Date` carries no timezone of its own. `rand` must return a value in `[0, 1)`, the same
+ * contract as `Math.random`.
  */
 export function nextId(
   now: Date,
@@ -23,7 +27,8 @@ export function nextId(
   while (true) {
     let suffix = "";
     for (let i = 0; i < 3; i++) {
-      suffix += ALPHABET[Math.floor(rand() * ALPHABET.length)];
+      const index = Math.min(ALPHABET.length - 1, Math.floor(rand() * ALPHABET.length));
+      suffix += ALPHABET[index];
     }
     const candidate = `${prefix}-${suffix}`;
     if (!taken(candidate)) return candidate;
