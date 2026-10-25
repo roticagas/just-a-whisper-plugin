@@ -23,6 +23,7 @@ dependencies {
     testImplementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
     testImplementation(libs.opentest4j)
+    testImplementation(libs.kotlinx.coroutines.test)
     implementation(libs.commonmark)
     // Pulled forward from Task 22 (whose own brief lists this build.gradle.kts change): Task 21's
     // SttEval.kt needs it to compile at all, since it drives whisper.cpp directly for evaluation.
