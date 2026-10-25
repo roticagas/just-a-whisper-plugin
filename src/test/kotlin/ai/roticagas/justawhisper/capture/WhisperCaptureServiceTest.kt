@@ -81,7 +81,7 @@ class WhisperCaptureServiceTest : BasePlatformTestCase() {
     fun testFailedSaveThrowsAndLeavesStoreEmpty() {
         val root = Files.createTempDirectory("whisper-capture-test-fail")
         val paths = WhisperPaths(root)
-        val failingRepository = object : WhisperRepository(paths, { ExcludeResult.ADDED }) {
+        val failingRepository = object : WhisperRepository(paths, exclude = { ExcludeResult.ADDED }) {
             override fun append(w: Whisper) = throw IOException("boom")
         }
         val store = WhisperStore(project, CoroutineScope(SupervisorJob()), failingRepository)

@@ -31,7 +31,7 @@ class TimelineViewModelTest : BasePlatformTestCase() {
     private fun failingStore(): WhisperStore {
         val root = Files.createTempDirectory("timeline-vm-test-fail")
         val paths = WhisperPaths(root)
-        val failingRepository = object : WhisperRepository(paths, { ExcludeResult.ADDED }) {
+        val failingRepository = object : WhisperRepository(paths, exclude = { ExcludeResult.ADDED }) {
             override fun append(w: Whisper) = throw IOException("boom")
         }
         return WhisperStore(project, CoroutineScope(SupervisorJob()), failingRepository)

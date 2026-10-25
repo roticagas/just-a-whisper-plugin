@@ -83,7 +83,7 @@ class WhisperRepositoryTest {
         val newEntries = doc.entries.map { entry ->
             if (entry is JsonlEntry.Parsed && entry.whisper.id == "w-b") JsonlEntry.Parsed(bUpdated) else entry
         }
-        repo.rewrite(JsonlDocument(newEntries))
+        repo.rewrite { JsonlDocument(newEntries) }
 
         val lines = Files.readAllLines(paths.jsonl)
         assertEquals(listOf(WhisperJsonl.encodeLine(a), "garbage", WhisperJsonl.encodeLine(bUpdated)), lines)
@@ -95,7 +95,7 @@ class WhisperRepositoryTest {
         val repo = WhisperRepository(paths) { ExcludeResult.ADDED }
         repo.append(whisper("w-a"))
 
-        repo.rewrite(repo.load())
+        repo.rewrite { it }
 
         val tmpFile = paths.jsonl.resolveSibling(paths.jsonl.fileName.toString() + ".tmp")
         assertFalse(Files.exists(tmpFile))

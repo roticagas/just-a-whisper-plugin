@@ -51,6 +51,8 @@
                    topic="com.intellij.openapi.fileEditor.FileEditorManagerListener"/>
         <listener class="ai.roticagas.justawhisper.anchor.AnchorServiceRepoListener"
                    topic="git4idea.repo.GitRepositoryChangeListener"/>
+        <listener class="ai.roticagas.justawhisper.storage.ExternalChangeWatcherVfsListener"
+                   topic="com.intellij.openapi.vfs.newvfs.BulkFileListener"/>
     </projectListeners>
 
     <applicationListeners>

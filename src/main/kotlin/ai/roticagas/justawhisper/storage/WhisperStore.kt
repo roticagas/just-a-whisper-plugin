@@ -8,14 +8,17 @@ import com.intellij.openapi.components.service
 import com.intellij.openapi.project.Project
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.nio.file.Files
+import java.security.MessageDigest
 
 @Service(Service.Level.PROJECT)
 class WhisperStore(
@@ -36,6 +39,11 @@ class WhisperStore(
     // with whatever little the in-memory state happens to hold.
     private var loaded = false
 
+    // SHA-256 of the bytes this store last read or wrote (D26). reload() is a no-op when the
+    // file's current hash matches: this is what makes our own add/update/delete not trigger a
+    // redundant reparse when the external-change watcher notices the write it caused.
+    private var lastSeenHash: String? = null
+
     suspend fun add(w: Whisper) {
         val repo = repository ?: return
         mutex.withLock {
@@ -48,6 +56,7 @@ class WhisperStore(
             }
             document = JsonlDocument(document.entries + JsonlEntry.Parsed(w))
             _whispers.value = document.whispers
+            lastSeenHash = withContext(Dispatchers.IO) { currentFileHash(repo) }
         }
     }
 
@@ -55,23 +64,27 @@ class WhisperStore(
         val repo = repository ?: return
         mutex.withLock {
             if (!loadIfNeeded(repo)) return@withLock
-            val newDoc = JsonlDocument(
-                document.entries.map { entry ->
-                    if (entry is JsonlEntry.Parsed && entry.whisper.id == id) {
-                        JsonlEntry.Parsed(transform(entry.whisper))
-                    } else {
-                        entry
+            val newDoc = try {
+                withContext(Dispatchers.IO) {
+                    repo.rewrite { freshDoc ->
+                        JsonlDocument(
+                            freshDoc.entries.map { entry ->
+                                if (entry is JsonlEntry.Parsed && entry.whisper.id == id) {
+                                    JsonlEntry.Parsed(transform(entry.whisper))
+                                } else {
+                                    entry
+                                }
+                            }
+                        )
                     }
                 }
-            )
-            try {
-                withContext(Dispatchers.IO) { repo.rewrite(newDoc) }
             } catch (e: IOException) {
                 notifyFailure(e)
                 return@withLock
             }
             document = newDoc
             _whispers.value = document.whispers
+            lastSeenHash = withContext(Dispatchers.IO) { currentFileHash(repo) }
         }
     }
 
@@ -79,37 +92,57 @@ class WhisperStore(
         val repo = repository ?: return
         mutex.withLock {
             if (!loadIfNeeded(repo)) return@withLock
-            val removed = document.whispers.find { it.id == id } ?: return@withLock
-            val newDoc = JsonlDocument(document.entries.filterNot { it is JsonlEntry.Parsed && it.whisper.id == id })
-            try {
-                withContext(Dispatchers.IO) { repo.rewrite(newDoc) }
+            var removed: Whisper? = null
+            val newDoc = try {
+                withContext(Dispatchers.IO) {
+                    repo.rewrite { freshDoc ->
+                        removed = freshDoc.whispers.find { it.id == id }
+                        JsonlDocument(freshDoc.entries.filterNot { it is JsonlEntry.Parsed && it.whisper.id == id })
+                    }
+                }
             } catch (e: IOException) {
                 notifyFailure(e)
                 return@withLock
             }
             document = newDoc
             _whispers.value = document.whispers
+            lastSeenHash = withContext(Dispatchers.IO) { currentFileHash(repo) }
+            val removedWhisper = removed ?: return@withLock
             // Attachment cleanup is best-effort and never undoes the delete above: a bad or
             // escaping attachment path must not resurrect the whisper or touch files outside
             // .whisper/ (WhisperPaths.resolveAttachment already rejects those paths).
             withContext(Dispatchers.IO) {
-                removed.attachments.forEach { rel ->
+                removedWhisper.attachments.forEach { rel ->
                     runCatching { Files.deleteIfExists(repo.paths.resolveAttachment(rel)) }
                 }
             }
         }
     }
 
+    /** No-op when the file's hash matches [lastSeenHash]. Reschedules itself 500ms later if the
+     * load leaves a [JsonlDocument.pendingTail] — an in-progress external write worth re-checking. */
     suspend fun reload() {
         val repo = repository ?: return
-        mutex.withLock { performLoad(repo) }
+        mutex.withLock {
+            val currentHash = withContext(Dispatchers.IO) { currentFileHash(repo) }
+            if (loaded && currentHash == lastSeenHash) return@withLock
+            if (performLoad(repo)) {
+                lastSeenHash = currentHash
+                if (document.pendingTail != null) {
+                    cs.launch {
+                        delay(PENDING_RELOAD_DELAY_MS)
+                        reload()
+                    }
+                }
+            }
+        }
     }
 
     fun get(id: String): Whisper? = _whispers.value.find { it.id == id }
 
     private suspend fun loadIfNeeded(repo: WhisperRepository): Boolean {
         if (loaded) return true
-        return performLoad(repo)
+        return performLoad(repo).also { if (it) lastSeenHash = withContext(Dispatchers.IO) { currentFileHash(repo) } }
     }
 
     private suspend fun performLoad(repo: WhisperRepository): Boolean =
@@ -125,6 +158,14 @@ class WhisperStore(
             false
         }
 
+    private fun currentFileHash(repo: WhisperRepository): String {
+        if (!Files.exists(repo.paths.jsonl)) return NO_FILE_HASH
+        return sha256(Files.readAllBytes(repo.paths.jsonl))
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
     private fun notifyFailure(e: Throwable) {
         NotificationGroupManager.getInstance()
             .getNotificationGroup("Just A Whisper")
@@ -133,6 +174,9 @@ class WhisperStore(
     }
 
     companion object {
+        private const val PENDING_RELOAD_DELAY_MS = 500L
+        private const val NO_FILE_HASH = "no-file"
+
         fun getInstance(project: Project): WhisperStore = project.service()
 
         private fun defaultRepository(project: Project): WhisperRepository? {

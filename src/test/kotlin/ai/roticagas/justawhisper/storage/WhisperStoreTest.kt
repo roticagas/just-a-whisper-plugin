@@ -72,7 +72,7 @@ class WhisperStoreTest : BasePlatformTestCase() {
         goodRepo.append(w)
         val originalBytes = Files.readAllBytes(paths.jsonl)
 
-        val failingRepo = object : WhisperRepository(paths, { ExcludeResult.ADDED }) {
+        val failingRepo = object : WhisperRepository(paths, exclude = { ExcludeResult.ADDED }) {
             override fun load(): JsonlDocument = throw IOException("boom")
         }
         val cs = CoroutineScope(SupervisorJob())
@@ -86,7 +86,7 @@ class WhisperStoreTest : BasePlatformTestCase() {
     fun testNonIOFailurePropagatesInsteadOfBeingSwallowed() {
         val root = Files.createTempDirectory("whisper-store-test-non-io-failure")
         val paths = WhisperPaths(root)
-        val throwingRepo = object : WhisperRepository(paths, { ExcludeResult.ADDED }) {
+        val throwingRepo = object : WhisperRepository(paths, exclude = { ExcludeResult.ADDED }) {
             override fun append(w: Whisper) = throw IllegalStateException("boom")
         }
         val cs = CoroutineScope(SupervisorJob())
