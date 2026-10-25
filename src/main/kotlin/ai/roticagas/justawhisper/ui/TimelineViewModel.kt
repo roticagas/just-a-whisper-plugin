@@ -7,6 +7,7 @@ import ai.roticagas.justawhisper.capture.WhisperCaptureService
 import ai.roticagas.justawhisper.model.AnchorType
 import ai.roticagas.justawhisper.model.How
 import ai.roticagas.justawhisper.model.Whisper
+import ai.roticagas.justawhisper.storage.WhisperPaths
 import ai.roticagas.justawhisper.storage.WhisperStore
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
@@ -20,12 +21,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.nio.file.Path
 
 @Service(Service.Level.PROJECT)
-class TimelineViewModel(private val project: Project, private val cs: CoroutineScope) {
+class TimelineViewModel(val project: Project, private val cs: CoroutineScope) {
     private val store = WhisperStore.getInstance(project)
     private val anchorService = project.service<AnchorService>()
     private val captureService = project.service<WhisperCaptureService>()
+
+    // Attachment thumbnails need the same .whisper-relative resolution as WhisperCaptureService's
+    // own AttachmentStore; nullable for the no-project-root case it already has to handle.
+    val paths: WhisperPaths? = project.basePath?.let { WhisperPaths(Path.of(it)) }
 
     private val _expanded = MutableStateFlow<Set<String>>(emptySet())
 

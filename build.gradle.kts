@@ -35,6 +35,9 @@ dependencies {
         // .addComposeUiDependencies() in the IntelliJ Platform Gradle Plugin source; the same
         // module names are declared as plugin.xml module dependencies below.
         composeUI()
+        // Jewel Markdown isn't part of composeUI()'s bundle; its two modules are declared
+        // separately (and as plugin.xml module dependencies, same pattern as above).
+        bundledModules("intellij.platform.jewel.markdown.core", "intellij.platform.jewel.markdown.ideLafBridgeStyling")
     }
 }
 
