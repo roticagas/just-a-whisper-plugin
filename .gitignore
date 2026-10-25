@@ -4,3 +4,5 @@ build/
 .intellijPlatform/
 .kotlin/
 out/
+ts/*/node_modules/
+ts/*/dist/

@@ -1,0 +1,18 @@
+{
+  "name": "@just-a-whisper/whisper-format",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "TypeScript port of the .whisper/ JSONL format: decode/encode, D25 validation, pending-tail handling, IDs, and git-exclude management. Mirrors the Kotlin plugin byte-for-byte, proven against the shared fixtures in ../../schema/fixtures/.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "typescript": "^5.6.3",
+    "vitest": "^2.1.4"
+  }
+}
