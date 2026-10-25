@@ -46,6 +46,31 @@ class WhisperJsonlTest {
     }
 
     @Test
+    fun `duplicate id - second occurrence is Raw`() {
+        val dup = point.copy(what = "dup")
+        val text = WhisperJsonl.encodeLine(point) + "\n" + WhisperJsonl.encodeLine(dup) + "\n"
+
+        val doc = WhisperJsonl.decode(text)
+
+        assertEquals(listOf(point), doc.whispers)
+        assertTrue(doc.entries[1] is JsonlEntry.Raw)
+        assertEquals(text, WhisperJsonl.encode(doc))
+    }
+
+    @Test
+    fun `duplicate id on the unterminated tail is pending, not parsed`() {
+        val dup = point.copy(what = "dup")
+        val tailLine = WhisperJsonl.encodeLine(dup)
+        val text = WhisperJsonl.encodeLine(point) + "\n" + tailLine // no trailing newline
+
+        val doc = WhisperJsonl.decode(text)
+
+        assertEquals(listOf(point), doc.whispers)
+        assertEquals(tailLine, doc.pendingTail)
+        assertEquals(text, WhisperJsonl.encode(doc))
+    }
+
+    @Test
     fun `canonical fixture round-trips byte-identically`() {
         val text = File("schema/fixtures/v1-canonical.jsonl").readText()
         assertEquals(4, WhisperJsonl.decode(text).whispers.size)

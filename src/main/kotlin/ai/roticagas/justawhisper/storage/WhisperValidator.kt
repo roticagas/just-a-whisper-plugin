@@ -39,8 +39,10 @@ object WhisperValidator {
     private fun isValidRelativeFilePath(path: String): Boolean {
         if (path.isBlank()) return false
         if (path.startsWith("/")) return false
-        if (Regex("""^[A-Za-z]:""").containsMatchIn(path)) return false // drive letter
-        if (path.split("/").any { it == ".." }) return false
+        if (path.contains('\\')) return false // rejects \Windows\..., ..\..\x, and \\host\share UNC paths
+        if (path.contains(':')) return false // rejects drive letters (C:/x) anywhere in the path
+        val segments = path.split("/")
+        if (segments.any { it == ".." || it.isEmpty() }) return false
         return true
     }
 

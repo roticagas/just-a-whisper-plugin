@@ -14,14 +14,11 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -32,6 +29,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
@@ -137,30 +136,18 @@ fun NoteCard(
     onEdit: (String, String) -> Unit,
     onDelete: (String) -> Unit,
 ) {
-    if (whisper.kind == WhisperKind.MACHINE) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier.width(2.dp).fillMaxHeight()
-                    .background(JewelTheme.globalColors.outlines.focused),
-            )
-            NoteCardBody(whisper, anchor, paths, project, onNavigate, onEdit, onDelete, Modifier.weight(1f))
-        }
+    // A NoteCard sits in a LazyColumn, which gives it unbounded height — fillMaxHeight() on a
+    // sibling Box would measure to zero there, so the accent bar is drawn behind the whole card
+    // (at its real height) instead, with the content padded clear of it.
+    val modifier = if (whisper.kind == WhisperKind.MACHINE) {
+        val accentColor = JewelTheme.globalColors.outlines.focused
+        Modifier
+            .drawBehind { drawRect(color = accentColor, size = Size(2.dp.toPx(), size.height)) }
+            .padding(start = 2.dp)
     } else {
-        NoteCardBody(whisper, anchor, paths, project, onNavigate, onEdit, onDelete, Modifier)
+        Modifier
     }
-}
 
-@Composable
-private fun NoteCardBody(
-    whisper: Whisper,
-    anchor: ResolvedAnchor?,
-    paths: WhisperPaths?,
-    project: Project,
-    onNavigate: (Whisper) -> Unit,
-    onEdit: (String, String) -> Unit,
-    onDelete: (String) -> Unit,
-    modifier: Modifier,
-) {
     var editing by remember(whisper.id) { mutableStateOf(false) }
     var editText by remember(whisper.id) { mutableStateOf(TextFieldValue(whisper.what)) }
 

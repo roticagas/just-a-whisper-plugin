@@ -126,11 +126,7 @@ class WhisperStoreExternalChangeTest : BasePlatformTestCase() {
         val root = Files.createTempDirectory("ecw-own-write")
         val paths = WhisperPaths(root)
         Files.createDirectories(paths.dir)
-        val repository = WhisperRepository(paths) { ExcludeResult.ADDED }
         val cs = CoroutineScope(SupervisorJob())
-        val store = WhisperStore(project, cs, repository)
-        store.reload()
-        newWatcher(paths, store, cs)
 
         var reparses = 0
         val countingRepo = object : WhisperRepository(paths) {
@@ -142,6 +138,9 @@ class WhisperStoreExternalChangeTest : BasePlatformTestCase() {
         val countingStore = WhisperStore(project, cs, countingRepo)
         countingStore.reload()
         reparses = 0 // ignore the baseline load above
+        // The watcher is wired to the SAME store add() writes to, so its poll genuinely races
+        // against our own write — this is what the test is actually meant to exercise.
+        newWatcher(paths, countingStore, cs)
 
         countingStore.add(
             ai.roticagas.justawhisper.model.Whisper(
@@ -150,9 +149,51 @@ class WhisperStoreExternalChangeTest : BasePlatformTestCase() {
                 how = ai.roticagas.justawhisper.model.How.TYPED,
             ),
         )
-        Thread.sleep(800) // give any spurious watcher-triggered reload a chance to happen
+        // add() itself always re-reads once (to pick up any concurrent external append) — that's
+        // the one expected reparse. What this test actually guards is the line below: nothing
+        // beyond that one, even once the watcher's own poll+debounce cycle has had time to fire.
+        assertEquals(1, reparses)
 
-        assertEquals(0, reparses)
+        Thread.sleep(800) // let the watcher's poll + 300ms debounce react to our own write
+
+        assertEquals(1, reparses)
+    }
+
+    fun testUserAddDuringExternalAppendStillSeesBothAfterward() = runBlocking {
+        val root = Files.createTempDirectory("ecw-add-race")
+        val paths = WhisperPaths(root)
+        Files.createDirectories(paths.dir)
+        val repository = WhisperRepository(paths) { ExcludeResult.ADDED }
+        val cs = CoroutineScope(SupervisorJob())
+        val store = WhisperStore(project, cs, repository)
+        store.reload()
+
+        // An external line lands after the store's last load but before its own add() — the
+        // in-memory `document` doesn't know about it yet.
+        Files.write(
+            paths.jsonl, (machineLine("w-ext-5") + "\n").toByteArray(),
+            StandardOpenOption.CREATE, StandardOpenOption.APPEND,
+        )
+
+        store.add(
+            ai.roticagas.justawhisper.model.Whisper(
+                id = "w-mine-2", kind = WhisperKind.HUMAN, anchorType = AnchorType.FLOATING,
+                what = "typed note", timestamp = "2026-10-25T12:00:01+07:00", who = "roticagas",
+                how = ai.roticagas.justawhisper.model.How.TYPED,
+            ),
+        )
+
+        // add() must re-read, not patch its stale in-memory copy — otherwise the external line
+        // never shows up in `whispers.value`, and a later reload() (seeing a hash that now
+        // matches what add() itself just wrote) would never notice it either.
+        val ids = store.whispers.value.map { it.id }
+        assertTrue("external line missing right after add(): $ids", ids.contains("w-ext-5"))
+        assertTrue(ids.contains("w-mine-2"))
+
+        // Confirm it isn't just the in-memory state: reload() must also agree, proving the hash
+        // this add() recorded truly reflects what's on disk.
+        store.reload()
+        assertEquals(setOf("w-ext-5", "w-mine-2"), store.whispers.value.map { it.id }.toSet())
     }
 
     fun testUserDeleteDuringExternalAppendKeepsAppendedLine() = runBlocking {

@@ -54,9 +54,12 @@ class WhisperStore(
                 notifyFailure(e)
                 return@withLock
             }
-            document = JsonlDocument(document.entries + JsonlEntry.Parsed(w))
-            _whispers.value = document.whispers
-            lastSeenHash = withContext(Dispatchers.IO) { currentFileHash(repo) }
+            // Re-read fresh rather than patching the in-memory document: a concurrent external
+            // append landing between the last load and this append would otherwise be silently
+            // missing from `document` while `lastSeenHash` (if read separately) already reflected
+            // it on disk — the two drifting apart is exactly what hid such a whisper forever,
+            // since a later reload() would see the hash unchanged and skip.
+            performLoad(repo)
         }
     }
 
@@ -84,7 +87,9 @@ class WhisperStore(
             }
             document = newDoc
             _whispers.value = document.whispers
-            lastSeenHash = withContext(Dispatchers.IO) { currentFileHash(repo) }
+            // Derived from newDoc itself, not a separate disk read: rewrite() already wrote
+            // exactly encode(newDoc), so this can never drift from what's actually on disk.
+            lastSeenHash = hashOf(newDoc)
         }
     }
 
@@ -106,7 +111,7 @@ class WhisperStore(
             }
             document = newDoc
             _whispers.value = document.whispers
-            lastSeenHash = withContext(Dispatchers.IO) { currentFileHash(repo) }
+            lastSeenHash = hashOf(newDoc)
             val removedWhisper = removed ?: return@withLock
             // Attachment cleanup is best-effort and never undoes the delete above: a bad or
             // escaping attachment path must not resurrect the whisper or touch files outside
@@ -119,20 +124,24 @@ class WhisperStore(
         }
     }
 
-    /** No-op when the file's hash matches [lastSeenHash]. Reschedules itself 500ms later if the
-     * load leaves a [JsonlDocument.pendingTail] — an in-progress external write worth re-checking. */
+    /**
+     * A cheap raw-bytes pre-check decides whether to bother calling [WhisperRepository.load] at
+     * all — this is what makes our own add/update/delete not cost the external-change watcher's
+     * next poll an extra reparse. The pre-check is only ever used to SKIP work: whatever
+     * [lastSeenHash] ends up as after an actual load always comes from [hashOf] on the document
+     * that load produced (see [performLoad]), never from this pre-check, so the two can never
+     * drift apart the way a hash from a *separate* disk read could (that drift is what silently
+     * hid an external append indefinitely — see [add]'s comment).
+     */
     suspend fun reload() {
         val repo = repository ?: return
         mutex.withLock {
-            val currentHash = withContext(Dispatchers.IO) { currentFileHash(repo) }
-            if (loaded && currentHash == lastSeenHash) return@withLock
-            if (performLoad(repo)) {
-                lastSeenHash = currentHash
-                if (document.pendingTail != null) {
-                    cs.launch {
-                        delay(PENDING_RELOAD_DELAY_MS)
-                        reload()
-                    }
+            val rawHash = withContext(Dispatchers.IO) { rawFileHash(repo) }
+            if (loaded && rawHash == lastSeenHash) return@withLock
+            if (performLoad(repo) && document.pendingTail != null) {
+                cs.launch {
+                    delay(PENDING_RELOAD_DELAY_MS)
+                    reload()
                 }
             }
         }
@@ -142,7 +151,7 @@ class WhisperStore(
 
     private suspend fun loadIfNeeded(repo: WhisperRepository): Boolean {
         if (loaded) return true
-        return performLoad(repo).also { if (it) lastSeenHash = withContext(Dispatchers.IO) { currentFileHash(repo) } }
+        return performLoad(repo)
     }
 
     private suspend fun performLoad(repo: WhisperRepository): Boolean =
@@ -150,6 +159,7 @@ class WhisperStore(
             val doc = withContext(Dispatchers.IO) { repo.load() }
             document = doc
             _whispers.value = document.whispers
+            lastSeenHash = hashOf(doc)
             loaded = true
             true
         } catch (e: IOException) {
@@ -158,8 +168,16 @@ class WhisperStore(
             false
         }
 
-    private fun currentFileHash(repo: WhisperRepository): String {
-        if (!Files.exists(repo.paths.jsonl)) return NO_FILE_HASH
+    /** Hash of the document's own canonical re-encoding — never a separate disk read, so it can
+     * never diverge from what [document] actually holds (round-trip fidelity is covered by
+     * WhisperJsonlTest/SchemaFixturesTest/PendingTailTest). */
+    private fun hashOf(doc: JsonlDocument): String = sha256(WhisperJsonl.encode(doc).toByteArray(Charsets.UTF_8))
+
+    /** Raw file bytes, hashed the same way an empty/missing file would hash as a document
+     * ([hashOf] on an empty [JsonlDocument] is `sha256("")`) — only used as reload()'s cheap
+     * pre-check, never stored as the authoritative [lastSeenHash]. */
+    private fun rawFileHash(repo: WhisperRepository): String {
+        if (!Files.exists(repo.paths.jsonl)) return sha256(ByteArray(0))
         return sha256(Files.readAllBytes(repo.paths.jsonl))
     }
 
@@ -175,7 +193,6 @@ class WhisperStore(
 
     companion object {
         private const val PENDING_RELOAD_DELAY_MS = 500L
-        private const val NO_FILE_HASH = "no-file"
 
         fun getInstance(project: Project): WhisperStore = project.service()
 
