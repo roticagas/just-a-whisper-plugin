@@ -64,5 +64,10 @@
             <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="meta alt shift W" replace-all="true"/>
             <add-to-group group-id="EditorPopupMenu" anchor="last"/>
         </action>
+        <action id="JustAWhisper.PushToWhisper" class="ai.roticagas.justawhisper.voice.PushToWhisperAction"
+                text="Push to Whisper (hold)">
+            <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt shift V"/>
+            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="meta alt shift V" replace-all="true"/>
+        </action>
     </actions>
 </idea-plugin>
