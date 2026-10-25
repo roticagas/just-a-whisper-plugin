@@ -23,10 +23,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -41,10 +43,14 @@ import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.vfs.LocalFileSystem
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.jetbrains.jewel.foundation.theme.LocalContentColor
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
 import org.jetbrains.jewel.ui.component.Tooltip
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
 import java.nio.file.Path
 import javax.imageio.ImageIO
 
@@ -83,13 +89,31 @@ private fun LocationLabel(whisper: Whisper, anchor: ResolvedAnchor?) {
     }
 }
 
+private const val THUMBNAIL_HEIGHT_PX = 64
+
+private fun decodeThumbnail(path: Path): ImageBitmap? {
+    val original = runCatching { ImageIO.read(path.toFile()) }.getOrNull() ?: return null
+    // Decoding at full resolution just to draw 64dp (Phase 4 review I5) wastes memory and, on a
+    // LazyColumn that disposes off-screen items, re-decodes it every time the card scrolls back
+    // into view — scale down once, here, off the EDT.
+    val scale = THUMBNAIL_HEIGHT_PX.toDouble() / original.height
+    val targetWidth = (original.width * scale).toInt().coerceAtLeast(1)
+    val scaled = BufferedImage(targetWidth, THUMBNAIL_HEIGHT_PX, BufferedImage.TYPE_INT_ARGB)
+    val g2 = scaled.createGraphics()
+    g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
+    g2.drawImage(original, 0, 0, targetWidth, THUMBNAIL_HEIGHT_PX, null)
+    g2.dispose()
+    return scaled.toComposeImageBitmap()
+}
+
 @Composable
 private fun AttachmentThumbnail(absolutePath: Path, project: Project) {
-    val bitmap = remember(absolutePath) {
-        runCatching { ImageIO.read(absolutePath.toFile())?.toComposeImageBitmap() }.getOrNull()
-    } ?: return
+    val bitmap by produceState<ImageBitmap?>(initialValue = null, absolutePath) {
+        value = withContext(Dispatchers.IO) { decodeThumbnail(absolutePath) }
+    }
+    val resolvedBitmap = bitmap ?: return
     Image(
-        bitmap = bitmap,
+        bitmap = resolvedBitmap,
         contentDescription = absolutePath.fileName.toString(),
         modifier = Modifier.height(64.dp).clickable {
             val vf = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(absolutePath) ?: return@clickable

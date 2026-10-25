@@ -15,30 +15,39 @@ import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.LocalFileSystem
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.io.IOException
 import java.nio.file.Path
 
 @Service(Service.Level.PROJECT)
-class TimelineViewModel(val project: Project, private val cs: CoroutineScope) {
-    private val store = WhisperStore.getInstance(project)
-    private val anchorService = project.service<AnchorService>()
-    private val captureService = project.service<WhisperCaptureService>()
+class TimelineViewModel(
+    val project: Project,
+    private val cs: CoroutineScope,
+    private val store: WhisperStore,
+    private val anchorService: AnchorService,
+    private val captureService: WhisperCaptureService,
+) {
+    constructor(project: Project, cs: CoroutineScope) : this(
+        project, cs, WhisperStore.getInstance(project), project.service(), project.service(),
+    )
 
     // Attachment thumbnails need the same .whisper-relative resolution as WhisperCaptureService's
     // own AttachmentStore; nullable for the no-project-root case it already has to handle.
     val paths: WhisperPaths? = project.basePath?.let { WhisperPaths(Path.of(it)) }
 
     private val _expanded = MutableStateFlow<Set<String>>(emptySet())
-    private val _reveal = MutableSharedFlow<String>(extraBufferCapacity = 1)
-    val reveal: SharedFlow<String> = _reveal.asSharedFlow()
+
+    // A StateFlow (not SharedFlow) so a reveal() call survives until TimelineScreen's collector
+    // subscribes — e.g. when the tool window was closed/hidden at the moment of the click. The
+    // screen clears it via consumeReveal() once it has scrolled there (Phase 4 review I1).
+    private val _reveal = MutableStateFlow<String?>(null)
+    val reveal: StateFlow<String?> = _reveal.asStateFlow()
 
     val rows: StateFlow<List<TimelineRow>> =
         combine(store.whispers, anchorService.anchors, _expanded) { whispers, anchors, expanded ->
@@ -61,9 +70,23 @@ class TimelineViewModel(val project: Project, private val cs: CoroutineScope) {
         OpenFileDescriptor(project, file, line1 - 1, 0).navigate(true)
     }
 
-    fun submitFloating(text: String) {
-        if (text.isBlank()) return
-        cs.launch { captureService.captureHuman(CaptureTarget(where = null, document = null, line1 = null), text, How.TYPED) }
+    // onResult reports whether the whisper was actually saved, so the composer (Phase 4 review
+    // I6) can keep the typed text on failure instead of clearing it optimistically — the same
+    // failed-save contract WhisperPopup already honors for the point/floating capture flow.
+    fun submitFloating(text: String, onResult: (Boolean) -> Unit = {}) {
+        if (text.isBlank()) {
+            onResult(false)
+            return
+        }
+        cs.launch {
+            val success = try {
+                captureService.captureHuman(CaptureTarget(where = null, document = null, line1 = null), text, How.TYPED)
+                true
+            } catch (e: IOException) {
+                false
+            }
+            onResult(success)
+        }
     }
 
     fun edit(id: String, newText: String) {
@@ -76,6 +99,10 @@ class TimelineViewModel(val project: Project, private val cs: CoroutineScope) {
     }
 
     fun reveal(id: String) {
-        cs.launch { _reveal.emit(id) }
+        _reveal.value = id
+    }
+
+    fun consumeReveal() {
+        _reveal.value = null
     }
 }

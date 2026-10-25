@@ -11,6 +11,7 @@ import ai.roticagas.justawhisper.model.Where
 import ai.roticagas.justawhisper.storage.WhisperPaths
 import ai.roticagas.justawhisper.storage.WhisperRepository
 import ai.roticagas.justawhisper.storage.WhisperStore
+import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -95,6 +96,25 @@ class WhisperInlayManagerTest : BasePlatformTestCase() {
         manager(store, mapOf("w-1" to ResolvedAnchor(null, AnchorStatus.DELETED))).refresh(myFixture.editor)
 
         assertEquals(0, ourInlays(myFixture.editor).size)
+    }
+
+    fun testRefreshFromBackgroundThreadMarshalsToEdtWithoutThrowing() {
+        myFixture.configureByText("A.kt", "line1\nline2\nline3\n")
+        val store = newStore()
+        runBlocking { store.add(pointWhisper("w-1", line = 2)) }
+        val mgr = manager(store, mapOf("w-1" to ResolvedAnchor(2, AnchorStatus.UNCHANGED)))
+
+        // The test method itself runs on the EDT, so a coroutine-based off-EDT call here would
+        // nest a blocking wait inside the very thread refresh()'s invokeAndWait needs pumped —
+        // deadlock, not a reproduction. A real background thread plus manually pumping the IDE
+        // event queue (the standard platform-test pattern for this) avoids that nesting.
+        val thread = Thread { mgr.refresh(myFixture.editor) }
+        thread.start()
+        while (thread.isAlive) {
+            PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+        }
+
+        assertEquals(1, ourInlays(myFixture.editor).size)
     }
 
     fun testDeleteRemovesInlay() = runBlocking {

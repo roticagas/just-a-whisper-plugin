@@ -6,6 +6,8 @@ import org.commonmark.node.Code
 import org.commonmark.node.FencedCodeBlock
 import org.commonmark.node.HardLineBreak
 import org.commonmark.node.Heading
+import org.commonmark.node.HtmlBlock
+import org.commonmark.node.HtmlInline
 import org.commonmark.node.IndentedCodeBlock
 import org.commonmark.node.ListItem
 import org.commonmark.node.Paragraph
@@ -43,6 +45,16 @@ object MarkdownText {
 
                 override fun visit(code: Code) {
                     sb.append(code.literal)
+                }
+
+                // D24: "raw HTML is shown as text" applies to every plain-text surface, not only
+                // the Jewel renderer — without these, an HTML node silently vanished instead.
+                override fun visit(htmlInline: HtmlInline) {
+                    sb.append(htmlInline.literal)
+                }
+
+                override fun visit(htmlBlock: HtmlBlock) {
+                    sb.append(htmlBlock.literal).append(' ')
                 }
 
                 override fun visit(softLineBreak: SoftLineBreak) {
@@ -84,4 +96,16 @@ object MarkdownText {
         )
         return sb.toString().trim().replace(Regex("\\s+"), " ")
     }
+
+    private val IMAGE_SYNTAX = Regex("""!\[([^\]]*)\]\([^)]*\)""")
+
+    /**
+     * Replaces every `![alt](src)` with its bare `alt` text. The platform-bundled Jewel
+     * Markdown renderer has no image-fetching extension on its classpath here (D24's
+     * "zero network" requirement), but without this it falls back to showing the raw
+     * `![alt](src "title")` syntax verbatim instead of just `alt` (Phase 4 review I4) — this
+     * runs on the source text [WhisperMarkdown] feeds to the renderer, not on already-rendered
+     * output.
+     */
+    fun stripImageSyntax(md: String): String = IMAGE_SYNTAX.replace(md) { it.groupValues[1] }
 }

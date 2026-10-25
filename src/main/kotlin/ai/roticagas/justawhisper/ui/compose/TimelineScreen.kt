@@ -27,10 +27,13 @@ fun TimelineScreen(vm: TimelineViewModel) {
         if (rows.isNotEmpty()) listState.animateScrollToItem(rows.size - 1)
     }
 
-    LaunchedEffect(vm) {
-        vm.reveal.collect { id ->
-            val index = rows.indexOfFirst { it.key == id }
-            if (index >= 0) listState.animateScrollToItem(index)
+    val pendingReveal by vm.reveal.collectAsState()
+    LaunchedEffect(pendingReveal, rows) {
+        val id = pendingReveal ?: return@LaunchedEffect
+        val index = rows.indexOfFirst { it.key == id }
+        if (index >= 0) {
+            listState.animateScrollToItem(index)
+            vm.consumeReveal()
         }
     }
 
@@ -62,6 +65,6 @@ fun TimelineScreen(vm: TimelineViewModel) {
                 }
             }
         }
-        ComposerBar(onSubmit = vm::submitFloating)
+        ComposerBar(onSubmit = { text, onResult -> vm.submitFloating(text, onResult) })
     }
 }

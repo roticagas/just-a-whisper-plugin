@@ -9,6 +9,7 @@ import ai.roticagas.justawhisper.storage.WhisperStore
 import ai.roticagas.justawhisper.text.MarkdownText
 import ai.roticagas.justawhisper.ui.TimelineViewModel
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.editor.DefaultLanguageHighlighterColors
@@ -69,7 +70,17 @@ class WhisperInlayManager(
         EditorFactory.getInstance().allEditors.filter { it.project === project }.forEach(::refresh)
     }
 
+    // InlayModel mutation requires the EDT (EditorImpl.assertIsDispatchThread). start()'s
+    // debounced collector runs on the service's own scope, off the EDT, so refresh() must
+    // marshal itself there rather than assume its caller already did (Phase 4 review C1 — an
+    // off-EDT call used to throw and permanently kill that collector).
     fun refresh(editor: Editor) {
+        val app = ApplicationManager.getApplication()
+        if (!app.isDispatchThread) {
+            app.invokeAndWait { refresh(editor) }
+            return
+        }
+
         val path = relativePathOf(editor) ?: return
 
         editor.inlayModel.getAfterLineEndElementsInRange(0, editor.document.textLength)
@@ -154,11 +165,38 @@ class WhisperGhostRenderer(val whisperId: String, val text: String, val fullText
 
 /** Hover shows the full whisper text; clicking opens the tool window and reveals that card. */
 private class GhostTextMouseAdapter(private val project: Project) : EditorMouseListener, EditorMouseMotionListener {
+    // One hint per editor at a time (Phase 4 review I2 — mouseMoved fires on every pixel of
+    // movement, and a fresh LightweightHint per event stacked unboundedly with nothing to hide
+    // them). Re-showing for the same inlay is a no-op; moving off it or off the ghost text
+    // entirely hides it.
+    private var currentHint: LightweightHint? = null
+    private var currentInlay: com.intellij.openapi.editor.Inlay<*>? = null
+
     override fun mouseMoved(event: EditorMouseEvent) {
+        val inlay = event.inlay
+        if (inlay === currentInlay) return
+        hideCurrentHint()
         val renderer = ghostRendererAt(event) ?: return
-        val hint = LightweightHint(JLabel(renderer.fullText))
+
+        // Plain whisper text must never be interpreted as Swing HTML — "<html>...<img src=...>"
+        // would make JLabel's own HTML engine fetch that URL, breaking D24's zero-network
+        // guarantee (Phase 4 review I3).
+        val label = JLabel(renderer.fullText).apply { putClientProperty("html.disable", true) }
+        val hint = LightweightHint(label)
+        currentInlay = inlay
+        currentHint = hint
         val point = event.mouseEvent.point
         hint.show(event.editor.contentComponent, point.x, point.y, event.editor.contentComponent, HintHint(event.editor.contentComponent, point))
+    }
+
+    override fun mouseExited(event: EditorMouseEvent) {
+        hideCurrentHint()
+    }
+
+    private fun hideCurrentHint() {
+        currentHint?.hide()
+        currentHint = null
+        currentInlay = null
     }
 
     override fun mouseClicked(event: EditorMouseEvent) {

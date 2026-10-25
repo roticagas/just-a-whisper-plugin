@@ -18,8 +18,13 @@ import androidx.compose.ui.unit.dp
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
 
+/**
+ * [onSubmit] reports success back via its callback instead of the caller assuming the save
+ * landed — [ComposerBar] only clears the field on success, keeping the typed text on a failed
+ * save (Phase 4 review I6), same contract the point/floating capture popup already honors.
+ */
 @Composable
-fun ComposerBar(onSubmit: (String) -> Unit) {
+fun ComposerBar(onSubmit: (String, (Boolean) -> Unit) -> Unit) {
     var value by remember { mutableStateOf(TextFieldValue("")) }
 
     TextField(
@@ -31,8 +36,8 @@ fun ComposerBar(onSubmit: (String) -> Unit) {
             .padding(8.dp)
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown && event.key == Key.Enter) {
-                    onSubmit(value.text)
-                    value = TextFieldValue("")
+                    val submitted = value.text
+                    onSubmit(submitted) { success -> if (success) value = TextFieldValue("") }
                     true
                 } else {
                     false
