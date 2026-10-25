@@ -1,9 +1,15 @@
 package ai.roticagas.justawhisper.capture
 
+import ai.roticagas.justawhisper.anchor.BaseLineComputer
+import ai.roticagas.justawhisper.anchor.ComparisonManagerLineDiffer
+import ai.roticagas.justawhisper.anchor.LineDiffer
 import ai.roticagas.justawhisper.anchor.LiveAnchorRegistry
 import ai.roticagas.justawhisper.breadcrumb.BreadcrumbLog
+import ai.roticagas.justawhisper.git.Git4IdeaContentSource
+import ai.roticagas.justawhisper.git.GitContentSource
 import ai.roticagas.justawhisper.model.AnchorType
 import ai.roticagas.justawhisper.model.How
+import ai.roticagas.justawhisper.model.Where
 import ai.roticagas.justawhisper.model.Whisper
 import ai.roticagas.justawhisper.model.WhisperIds
 import ai.roticagas.justawhisper.model.WhisperKind
@@ -15,6 +21,8 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.project.Project
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -33,6 +41,8 @@ class WhisperCaptureService(
     private val who: WhoProvider,
     private val attachmentStore: AttachmentStore?,
     private val breadcrumbLog: BreadcrumbLog,
+    private val git: GitContentSource = Git4IdeaContentSource(project),
+    private val differ: LineDiffer = ComparisonManagerLineDiffer,
 ) {
     constructor(project: Project, cs: CoroutineScope) : this(
         project, cs, WhisperStore.getInstance(project), project.service(), WhoProvider.getInstance(project),
@@ -78,8 +88,28 @@ class WhisperCaptureService(
         }
         if (target.anchorType == AnchorType.POINT && target.document != null && target.line1 != null) {
             anchors.track(whisper.id, target.document, target.line1)
+            computeBaseLineAsync(whisper.id, target.where!!, target.document.text)
         }
         return whisper
+    }
+
+    /**
+     * Pins this whisper to the project's committed history as of capture time, so later resolves
+     * (Task 19/20) start from a real base→HEAD diff instead of always falling back to the
+     * snapshot-fuzzy match. `captureText` is read on the caller's thread (the document is only
+     * safe to read there); everything after it — talking to git, updating the store — runs off
+     * the EDT.
+     */
+    private fun computeBaseLineAsync(id: String, where: Where, captureText: String) {
+        val basePath = project.basePath ?: return
+        cs.launch(Dispatchers.Default) {
+            val file = Path.of(basePath).resolve(where.filePath)
+            val repo = git.repoRootFor(file) ?: return@launch
+            val head = git.head(repo) ?: return@launch
+            val baseText = git.fileAt(repo, head, where.filePath) ?: return@launch
+            val baseLine = BaseLineComputer.compute(baseText, captureText, where.originalLine, differ) ?: return@launch
+            store.update(id) { w -> w.copy(where = w.where?.copy(baseCommit = head, baseLine = baseLine)) }
+        }
     }
 
     suspend fun captureSystem(what: String, how: How, why: String?, target: CaptureTarget): Whisper {
