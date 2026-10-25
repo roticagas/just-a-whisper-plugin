@@ -32,15 +32,18 @@ class ReAnchorerTest : BasePlatformTestCase() {
         where = Where(filePath = "A.kt", baseCommit = null, originalLine = 10, baseLine = null, lineContentSnapshot = snapshot),
     )
 
+    private fun reAnchorer(store: WhisperStore, source: FakeGitContentSource, workingText: String): ReAnchorer =
+        ReAnchorer(root, store, source, ComparisonManagerLineDiffer, currentText = { workingText })
+
     fun testBaseLineNullAndMatchingHeadSnapshotGetsReAnchored() = runBlocking {
         val store = newStore()
         store.add(pointWhisper("w-1", "val y = 2"))
         val source = FakeGitContentSource(root)
-        val headContent = (1..9).joinToString("\n") { "line$it" } + "\nval y = 2\n"
-        source.setContent("newHead", "A.kt", headContent)
-        val reAnchorer = ReAnchorer(store, source)
+        val content = (1..9).joinToString("\n") { "line$it" } + "\nval y = 2\n"
+        source.setContent("newHead", "A.kt", content)
 
-        reAnchorer.onHeadChanged(root, "newHead", mapOf("w-1" to ResolvedAnchor(10, AnchorStatus.UNCHANGED)))
+        reAnchorer(store, source, content)
+            .onHeadChanged(root, "newHead", mapOf("w-1" to ResolvedAnchor(10, AnchorStatus.UNCHANGED)))
 
         val updated = store.whispers.value.single { it.id == "w-1" }
         assertEquals("newHead", updated.where?.baseCommit)
@@ -51,11 +54,11 @@ class ReAnchorerTest : BasePlatformTestCase() {
         val store = newStore()
         store.add(pointWhisper("w-2", "val z = 3"))
         val source = FakeGitContentSource(root)
-        val headContent = (1..9).joinToString("\n") { "line$it" } + "\nsomething else entirely\n"
-        source.setContent("newHead", "A.kt", headContent)
-        val reAnchorer = ReAnchorer(store, source)
+        val content = (1..9).joinToString("\n") { "line$it" } + "\nsomething else entirely\n"
+        source.setContent("newHead", "A.kt", content)
 
-        reAnchorer.onHeadChanged(root, "newHead", mapOf("w-2" to ResolvedAnchor(10, AnchorStatus.UNCHANGED)))
+        reAnchorer(store, source, content)
+            .onHeadChanged(root, "newHead", mapOf("w-2" to ResolvedAnchor(10, AnchorStatus.UNCHANGED)))
 
         val untouched = store.whispers.value.single { it.id == "w-2" }
         assertNull(untouched.where?.baseCommit)

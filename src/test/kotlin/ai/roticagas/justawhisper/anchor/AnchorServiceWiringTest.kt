@@ -46,7 +46,8 @@ class AnchorServiceWiringTest : BasePlatformTestCase() {
 
     private fun service(store: WhisperStore, source: FakeGitContentSource): AnchorService {
         val cs = CoroutineScope(SupervisorJob())
-        return AnchorService(project, cs, store, LiveAnchorRegistry(), source, HunkCache(source), ReAnchorer(store, source))
+        val reAnchorer = ReAnchorer(root, store, source, ComparisonManagerLineDiffer, currentText = { null })
+        return AnchorService(project, cs, store, LiveAnchorRegistry(), source, HunkCache(source), reAnchorer)
     }
 
     fun testDocumentChangeRefreshesOnlyMatchingWhispersAfterDebounce() = runBlocking {
@@ -80,7 +81,8 @@ class AnchorServiceWiringTest : BasePlatformTestCase() {
         val liveRegistry = LiveAnchorRegistry()
         val cs = CoroutineScope(SupervisorJob())
         val hunkCache = HunkCache(source)
-        val anchorService = AnchorService(project, cs, store, liveRegistry, source, hunkCache, ReAnchorer(store, source))
+        val reAnchorer = ReAnchorer(root, store, source, ComparisonManagerLineDiffer, currentText = { null })
+        val anchorService = AnchorService(project, cs, store, liveRegistry, source, hunkCache, reAnchorer)
 
         // Prime a cache entry keyed to the OLD head.
         hunkCache.table(HunkKey(root, "base", "head1", "A.kt"))
@@ -109,10 +111,31 @@ class AnchorServiceWiringTest : BasePlatformTestCase() {
         myFixture.configureByText("A.kt", "a\nb\nc\n")
         liveRegistry.track("w-1", myFixture.editor.document, 1)
         assertTrue(liveRegistry.currentLine("w-1") is LiveLine.At)
-        val anchorService = AnchorService(project, cs, store, liveRegistry, source, HunkCache(source), ReAnchorer(store, source))
+        val reAnchorer = ReAnchorer(root, store, source, ComparisonManagerLineDiffer, currentText = { null })
+        val anchorService = AnchorService(project, cs, store, liveRegistry, source, HunkCache(source), reAnchorer)
 
         anchorService.onRepositoryChanged(root, "head2")
 
         assertNull(liveRegistry.currentLine("w-1"))
+    }
+
+    fun testOneWhisperThrowingDuringResolveDoesNotAbortTheWholeRefresh() = runBlocking {
+        // Review I5: a per-whisper resolve failure (e.g. DiffTooBigException, which is itself a
+        // CancellationException) must not silently abort every other whisper's refresh.
+        val store = newStore()
+        store.add(pointWhisper("w-a", "A.kt"))
+        store.add(pointWhisper("w-b", "B.kt"))
+        val anchorService = service(store, FakeGitContentSource(root))
+        anchorService.resolver = object : AnchorResolver {
+            override suspend fun resolve(w: Whisper): ResolvedAnchor? {
+                if (w.where?.filePath == "A.kt") throw RuntimeException("boom")
+                return ResolvedAnchor(1, AnchorStatus.UNCHANGED)
+            }
+        }
+
+        anchorService.refresh()
+
+        withTimeout(2000) { while (anchorService.anchors.value["w-b"] == null) delay(20) }
+        assertNotNull(anchorService.anchors.value["w-b"])
     }
 }

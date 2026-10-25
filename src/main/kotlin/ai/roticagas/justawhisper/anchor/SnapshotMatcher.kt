@@ -6,21 +6,31 @@ object SnapshotMatcher {
 
     fun normalize(s: String): String = s.trim().replace(Regex("\\s+"), " ")
 
-    /** 1-based line number, or null if nothing matches. */
+    /**
+     * 1-based line number, or null if nothing matches. An exact match is searched for across the
+     * *whole* file regardless of [hintLine] — only the fuzzy fallback is windowed (Phase 5 review
+     * C2: an earlier refactor accidentally windowed the exact pass too, making a line that moved
+     * more than [FUZZY_WINDOW] lines from its last known position silently unfindable).
+     */
     fun find(lines: List<String>, snapshot: String, hintLine: Int): Int? {
         val normalizedSnapshot = normalize(snapshot)
         if (normalizedSnapshot.isEmpty()) {
             return hintLine.takeIf { it in 1..lines.size }
         }
+        val normalizedLines = lines.map { normalize(it) }
+
+        val exact = exactMatch(normalizedLines, normalizedSnapshot, normalizedLines.indices, hintLine)
+        if (exact != null) return exact
+
         val windowStart = (hintLine - 1 - FUZZY_WINDOW).coerceAtLeast(0)
         val windowEnd = (hintLine - 1 + FUZZY_WINDOW).coerceAtMost(lines.size - 1)
-        return bestMatch(lines, normalizedSnapshot, windowStart..windowEnd, hintLine)
+        return fuzzyMatch(normalizedLines, normalizedSnapshot, windowStart..windowEnd, hintLine)
     }
 
     /**
      * Same exact-then-fuzzy rule as [find], but bounded to [range0] (0-based, inclusive) with no
-     * widening beyond it — used inside a diff hunk, where the candidate lines are already known
-     * and a match should never be found outside them.
+     * widening beyond it, for both passes — used inside a diff hunk, where the candidate lines
+     * are already known and a match should never be found outside them.
      */
     fun findInRange(lines: List<String>, snapshot: String, range0: IntRange): Int? {
         if (range0.isEmpty()) return null
@@ -28,17 +38,20 @@ object SnapshotMatcher {
         if (clamped.isEmpty()) return null
         val normalizedSnapshot = normalize(snapshot)
         if (normalizedSnapshot.isEmpty()) return clamped.first + 1
-        return bestMatch(lines, normalizedSnapshot, clamped, clamped.first + 1)
-    }
-
-    private fun bestMatch(lines: List<String>, normalizedSnapshot: String, window: IntRange, hintLine: Int): Int? {
         val normalizedLines = lines.map { normalize(it) }
 
-        val exactMatches = window.filter { normalizedLines[it] == normalizedSnapshot }
-        if (exactMatches.isNotEmpty()) {
-            return exactMatches.minByOrNull { Math.abs((it + 1) - hintLine) }?.plus(1)
-        }
+        val exact = exactMatch(normalizedLines, normalizedSnapshot, clamped, clamped.first + 1)
+        if (exact != null) return exact
+        return fuzzyMatch(normalizedLines, normalizedSnapshot, clamped, clamped.first + 1)
+    }
 
+    private fun exactMatch(normalizedLines: List<String>, normalizedSnapshot: String, window: IntRange, hintLine: Int): Int? {
+        val matches = window.filter { normalizedLines[it] == normalizedSnapshot }
+        if (matches.isEmpty()) return null
+        return matches.minByOrNull { Math.abs((it + 1) - hintLine) }?.plus(1)
+    }
+
+    private fun fuzzyMatch(normalizedLines: List<String>, normalizedSnapshot: String, window: IntRange, hintLine: Int): Int? {
         var bestLine: Int? = null
         var bestRatio = 0.0
         var bestDistance = Int.MAX_VALUE

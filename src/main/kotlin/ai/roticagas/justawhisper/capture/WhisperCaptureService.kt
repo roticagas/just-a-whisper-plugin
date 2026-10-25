@@ -4,6 +4,7 @@ import ai.roticagas.justawhisper.anchor.BaseLineComputer
 import ai.roticagas.justawhisper.anchor.ComparisonManagerLineDiffer
 import ai.roticagas.justawhisper.anchor.LineDiffer
 import ai.roticagas.justawhisper.anchor.LiveAnchorRegistry
+import ai.roticagas.justawhisper.anchor.repoRelative
 import ai.roticagas.justawhisper.breadcrumb.BreadcrumbLog
 import ai.roticagas.justawhisper.git.Git4IdeaContentSource
 import ai.roticagas.justawhisper.git.GitContentSource
@@ -105,8 +106,11 @@ class WhisperCaptureService(
         cs.launch(Dispatchers.Default) {
             val file = Path.of(basePath).resolve(where.filePath)
             val repo = git.repoRootFor(file) ?: return@launch
+            // `where.filePath` is project-relative; git only ever speaks repo-relative paths —
+            // the two only coincide when the project root is the repo root (Phase 5 review I1).
+            val rel = repoRelative(repo, file) ?: return@launch
             val head = git.head(repo) ?: return@launch
-            val baseText = git.fileAt(repo, head, where.filePath) ?: return@launch
+            val baseText = git.fileAt(repo, head, rel) ?: return@launch
             val baseLine = BaseLineComputer.compute(baseText, captureText, where.originalLine, differ) ?: return@launch
             store.update(id) { w -> w.copy(where = w.where?.copy(baseCommit = head, baseLine = baseLine)) }
         }

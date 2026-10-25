@@ -26,4 +26,13 @@ class SnapshotMatcherTest {
     fun blankSnapshotKeepsHintIfInRange() {
         assertEquals(3, SnapshotMatcher.find(lines, "", hintLine = 3)); assertNull(SnapshotMatcher.find(lines, "  ", hintLine = 99))
     }
+
+    @Test
+    fun exactMatchFarOutsideFuzzyWindowIsStillFound() {
+        // Phase 5 review C2: the exact pass must never be limited to the ±50-line fuzzy window —
+        // only the fuzzy fallback is windowed.
+        val farLines = (1..200).map { "line$it" }.toMutableList()
+        farLines[119] = "val target = 1" // 1-based line 120, 70 lines from the hint below
+        assertEquals(120, SnapshotMatcher.find(farLines, "val target = 1", hintLine = 50))
+    }
 }

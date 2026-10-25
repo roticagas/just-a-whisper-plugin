@@ -10,7 +10,13 @@ import java.nio.file.Path
  * their resolved line matches their snapshot — closing the gap for whispers captured before any
  * commit existed, or whose old base became unreadable (gc, shallow fetch).
  */
-class ReAnchorer(private val store: WhisperStore, private val git: GitContentSource) {
+class ReAnchorer(
+    private val projectRoot: Path,
+    private val store: WhisperStore,
+    private val git: GitContentSource,
+    private val differ: LineDiffer,
+    private val currentText: (Path) -> String?,
+) {
     suspend fun onHeadChanged(repoRoot: Path, newHead: String, resolved: Map<String, ResolvedAnchor>) {
         val whispersById = store.whispers.value.associateBy { it.id }
 
@@ -18,21 +24,34 @@ class ReAnchorer(private val store: WhisperStore, private val git: GitContentSou
             val whisper = whispersById[id] ?: continue
             val where = whisper.where ?: continue
             val line = anchor.line ?: continue
+
+            // `where.filePath` is project-relative; git (and `resolved`'s repoRoot/newHead) only
+            // ever speaks repo-relative paths (Phase 5 review I1) — translate once, up front.
+            val file = projectRoot.resolve(where.filePath)
             // `resolved` may span every whisper in the project (Task 20 passes the output of a
             // full refresh()); in a multi-repo project that includes whispers from OTHER repos,
             // which this repoRoot/newHead pair says nothing about.
-            if (git.repoRootFor(repoRoot.resolve(where.filePath)) != repoRoot) continue
+            if (git.repoRootFor(file) != repoRoot) continue
+            val rel = repoRelative(repoRoot, file) ?: continue
 
-            val baseUnreadable = where.baseCommit?.let { git.fileAt(repoRoot, it, where.filePath) == null } ?: true
+            val baseUnreadable = where.baseCommit?.let { git.fileAt(repoRoot, it, rel) == null } ?: true
             if (where.baseLine != null && !baseUnreadable) continue
 
-            val headContent = git.fileAt(repoRoot, newHead, where.filePath) ?: continue
-            val headLineContent = headContent.lines().getOrNull(line - 1) ?: continue
-            if (SnapshotMatcher.normalize(headLineContent) != SnapshotMatcher.normalize(where.lineContentSnapshot)) {
+            // `line` is GitAwareAnchorResolver's already-resolved WORKING-COPY line, so the
+            // snapshot must be checked against the working copy, not against HEAD content
+            // indexed by that same number — those only coincide when there are no uncommitted
+            // edits above `line` (Phase 5 review I9: a duplicate line in HEAD at that same index
+            // could otherwise match by coincidence and persist a wrong baseLine).
+            val workingText = currentText(file) ?: continue
+            val workingLineContent = workingText.lines().getOrNull(line - 1) ?: continue
+            if (SnapshotMatcher.normalize(workingLineContent) != SnapshotMatcher.normalize(where.lineContentSnapshot)) {
                 continue
             }
 
-            store.update(id) { w -> w.copy(where = w.where?.copy(baseCommit = newHead, baseLine = line)) }
+            val headText = git.fileAt(repoRoot, newHead, rel) ?: continue
+            val headLine = BaseLineComputer.compute(headText, workingText, line, differ) ?: continue
+
+            store.update(id) { w -> w.copy(where = w.where?.copy(baseCommit = newHead, baseLine = headLine)) }
         }
     }
 }

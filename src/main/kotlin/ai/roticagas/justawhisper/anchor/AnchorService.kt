@@ -4,6 +4,7 @@ import ai.roticagas.justawhisper.git.Git4IdeaContentSource
 import ai.roticagas.justawhisper.git.GitContentSource
 import ai.roticagas.justawhisper.git.HunkCache
 import ai.roticagas.justawhisper.storage.WhisperStore
+import com.intellij.diff.comparison.DiffTooBigException
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.editor.event.DocumentEvent
@@ -17,13 +18,17 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.testFramework.LightVirtualFile
 import git4idea.repo.GitRepository
 import git4idea.repo.GitRepositoryChangeListener
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
@@ -41,7 +46,10 @@ class AnchorService(
     constructor(project: Project, cs: CoroutineScope) : this(
         project, cs, WhisperStore.getInstance(project), project.service(),
         Git4IdeaContentSource(project), HunkCache(Git4IdeaContentSource(project)),
-        ReAnchorer(WhisperStore.getInstance(project), Git4IdeaContentSource(project)),
+        ReAnchorer(
+            Path.of(project.basePath ?: "."), WhisperStore.getInstance(project), Git4IdeaContentSource(project),
+            ComparisonManagerLineDiffer, currentTextFor(project),
+        ),
     )
 
     var resolver: AnchorResolver = GitAwareAnchorResolver(
@@ -50,7 +58,7 @@ class AnchorService(
         cache = hunkCache,
         differ = ComparisonManagerLineDiffer,
         live = { id -> liveRegistry.currentLine(id) },
-        currentText = ::currentTextFor,
+        currentText = currentTextFor(project),
     )
 
     private val _anchors = MutableStateFlow<Map<String, ResolvedAnchor>>(emptyMap())
@@ -78,9 +86,29 @@ class AnchorService(
     private suspend fun doRefresh(ids: Collection<String>?): Map<String, ResolvedAnchor> {
         val whispers = store.whispers.value
         val targets = if (ids == null) whispers else whispers.filter { it.id in ids }
-        val resolved = targets.mapNotNull { w -> resolver.resolve(w)?.let { w.id to it } }.toMap()
-        _anchors.value = if (ids == null) resolved else _anchors.value + resolved
+        val resolved = targets.mapNotNull { w -> resolveOrNull(w)?.let { w.id to it } }.toMap()
+        // An atomic read-modify-write: concurrent refreshes (a full one and several per-path
+        // ones) can interleave on Dispatchers.Default, and a plain `.value = .value + x` can lose
+        // one side's update (Phase 5 review I6).
+        _anchors.update { current -> if (ids == null) resolved else current + resolved }
         return resolved
+    }
+
+    // AnchorResolver's contract is "never throws" by convention, but the IntelliJ diff engine it
+    // ultimately calls into can throw DiffTooBigException — which is itself a
+    // CancellationException, so it would otherwise be mistaken for this coroutine's own
+    // cancellation and silently abort every remaining whisper in the batch (Phase 5 review I5).
+    // ensureActive() tells a *real* cancellation (this job's own) apart from one merely borrowed
+    // from something resolve() was awaiting (e.g. a HunkCache entry evicted mid-flight).
+    private suspend fun resolveOrNull(w: ai.roticagas.justawhisper.model.Whisper): ResolvedAnchor? = try {
+        resolver.resolve(w)
+    } catch (e: DiffTooBigException) {
+        null
+    } catch (e: CancellationException) {
+        currentCoroutineContext().ensureActive()
+        null
+    } catch (e: Exception) {
+        null
     }
 
     /** The testable core of [GitRepositoryChangeListener.repositoryChanged] — no [GitRepository] needed. */
@@ -105,12 +133,17 @@ class AnchorService(
     /** The testable core of [documentChanged] — no [DocumentEvent] needed. */
     fun onDocumentPathChanged(path: String) {
         pendingDocumentRefresh[path]?.cancel()
-        pendingDocumentRefresh[path] = cs.launch {
+        lateinit var thisJob: Job
+        thisJob = cs.launch {
             delay(500)
             val ids = store.whispers.value.filter { it.where?.filePath == path }.map { it.id }
             if (ids.isNotEmpty()) refresh(ids)
-            pendingDocumentRefresh.remove(path)
+            // Only remove our own entry — a `cancel()` above can race a job that already passed
+            // its delay and is mid-refresh, whose own completion must not clobber whatever newer
+            // job replaced it in the map a moment later (Phase 5 review M1).
+            pendingDocumentRefresh.remove(path, thisJob)
         }
+        pendingDocumentRefresh[path] = thisJob
     }
 
     private fun relativePathOf(file: VirtualFile): String? {
@@ -119,14 +152,21 @@ class AnchorService(
         return VfsUtilCore.getRelativePath(file, projectDir, '/')
     }
 
-    private fun currentTextFor(file: Path): String? {
-        val vf = LocalFileSystem.getInstance().findFileByNioFile(file) ?: return null
-        val cached = FileDocumentManager.getInstance().getCachedDocument(vf)
-        if (cached != null) return cached.text
-        return try {
-            String(vf.contentsToByteArray(), vf.charset)
-        } catch (e: Exception) {
-            null
+    companion object {
+        /**
+         * "loaded Document text if any, else disk" — shared by the resolver and ReAnchorer. A
+         * file an external writer just created (or one from before the IDE's own VFS refresh
+         * after a branch switch) may not be in the VFS yet; a direct NIO read is the final
+         * fallback rather than treating "not in the VFS" as "the file is gone" (Phase 5 review M2).
+         */
+        fun currentTextFor(project: Project): (Path) -> String? = { file ->
+            val vf = LocalFileSystem.getInstance().findFileByNioFile(file)
+            val cached = vf?.let { FileDocumentManager.getInstance().getCachedDocument(it) }
+            when {
+                cached != null -> cached.text
+                vf != null -> runCatching { String(vf.contentsToByteArray(), vf.charset) }.getOrNull()
+                else -> runCatching { java.nio.file.Files.readString(file) }.getOrNull()
+            }
         }
     }
 }

@@ -210,4 +210,82 @@ class GitAwareAnchorResolverTest : BasePlatformTestCase() {
         val mappedAfter = BaseLineComputer.compute(baseText, captureText, 8, ComparisonManagerLineDiffer)
         assertEquals(6, mappedAfter)
     }
+
+    // --- Phase 5 review fix-pass regression tests ---
+
+    fun testProjectRootNestedInsideRepoUsesRepoRelativePath() = runBlocking {
+        // Review I1: where.filePath is project-relative; a monorepo subfolder project means
+        // projectRoot != repoRoot, and the repo-relative path git needs is different again.
+        val repoRoot = Path.of("/monorepo")
+        val projectRoot = Path.of("/monorepo/services/api")
+        val source = FakeGitContentSource(repoRoot)
+        source.setHead("head1")
+        val text = content(50, mapOf(10 to "val x = 1"))
+        source.setContent("base1", "services/api/Main.kt", text)
+        source.setContent("head1", "services/api/Main.kt", text)
+        source.setDiff("base1", "head1", "services/api/Main.kt", "")
+        source.setRenames("base1", "head1", emptyMap())
+
+        val nestedResolver = GitAwareAnchorResolver(
+            projectRoot = projectRoot, git = source, cache = HunkCache(source), differ = ComparisonManagerLineDiffer,
+            live = { null }, currentText = { text },
+        )
+        val w = whisper(filePath = "Main.kt", originalLine = 10, baseLine = 10, snapshot = "val x = 1")
+
+        assertEquals(ResolvedAnchor(10, AnchorStatus.UNCHANGED), nestedResolver.resolve(w))
+    }
+
+    fun testWrongStoredBaseLineFallsBackToSnapshotInsteadOfTrustingIt() = runBlocking {
+        // Review I3: an externally-written (or corrupted) baseLine that doesn't actually match
+        // the base commit's content at that line must not be trusted blindly.
+        val source = FakeGitContentSource(root)
+        source.setHead("head1")
+        val baseText = content(100, mapOf(45 to "val x = 1"))
+        source.setContent("base1", "A.kt", baseText)
+        source.setContent("head1", "A.kt", baseText)
+        source.setDiff("base1", "head1", "A.kt", "")
+        source.setRenames("base1", "head1", emptyMap())
+        val workingText = content(100, mapOf(50 to "val x = 1"))
+        // baseLine=99 is wrong: base1's own line 99 is "line99", not the snapshot.
+        val w = whisper(originalLine = 45, baseLine = 99, snapshot = "val x = 1")
+
+        val anchor = resolver(source, mapOf("A.kt" to workingText)).resolve(w)
+        assertEquals(ResolvedAnchor(50, AnchorStatus.SHIFTED), anchor)
+    }
+
+    fun testLiveGoneFallsThroughInsteadOfAlwaysDeleted() = runBlocking {
+        // Review I4: a collapsed/invalid RangeMarker (e.g. delete-then-undo) must not pin the
+        // result to DELETED forever when git/snapshot evidence says the line is still there.
+        val source = FakeGitContentSource(root)
+        source.setHead("head1")
+        val text = content(100, mapOf(45 to "val x = 1"))
+        source.setContent("base1", "A.kt", text)
+        source.setContent("head1", "A.kt", text)
+        source.setDiff("base1", "head1", "A.kt", "")
+        source.setRenames("base1", "head1", emptyMap())
+
+        val goneResolver = GitAwareAnchorResolver(
+            projectRoot = root, git = source, cache = HunkCache(source), differ = ComparisonManagerLineDiffer,
+            live = { LiveLine.Gone }, currentText = { text },
+        )
+
+        assertEquals(ResolvedAnchor(45, AnchorStatus.UNCHANGED), goneResolver.resolve(whisper()))
+    }
+
+    fun testHunkMissFallsBackToWholeFileSearchBeforeDeleted() = runBlocking {
+        // Review I4: a line cut from inside a changed hunk and pasted elsewhere in the same file
+        // is not actually deleted — only a whole-file search (not just the hunk's own range) can
+        // find it, and must be tried before giving up.
+        val source = FakeGitContentSource(root)
+        source.setHead("head1")
+        val baseText = content(100, mapOf(45 to "val x = 1"))
+        source.setContent("base1", "A.kt", baseText)
+        val headText = content(100, mapOf(45 to "replaced-line", 80 to "val x = 1"))
+        source.setContent("head1", "A.kt", headText)
+        source.setDiff("base1", "head1", "A.kt", "@@ -45 +45 @@\n-val x = 1\n+replaced-line\n")
+        source.setRenames("base1", "head1", emptyMap())
+
+        val anchor = resolver(source, mapOf("A.kt" to headText)).resolve(whisper())
+        assertEquals(ResolvedAnchor(80, AnchorStatus.SHIFTED), anchor)
+    }
 }
