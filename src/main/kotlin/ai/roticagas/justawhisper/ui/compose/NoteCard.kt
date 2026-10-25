@@ -6,6 +6,7 @@ import ai.roticagas.justawhisper.anchor.AnchorStatus
 import ai.roticagas.justawhisper.anchor.ResolvedAnchor
 import ai.roticagas.justawhisper.model.How
 import ai.roticagas.justawhisper.model.Whisper
+import ai.roticagas.justawhisper.model.WhisperKind
 import ai.roticagas.justawhisper.model.instant
 import ai.roticagas.justawhisper.storage.WhisperPaths
 import ai.roticagas.justawhisper.text.MarkdownText
@@ -13,11 +14,14 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -45,6 +49,7 @@ import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.vfs.LocalFileSystem
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jetbrains.jewel.foundation.theme.JewelTheme
 import org.jetbrains.jewel.foundation.theme.LocalContentColor
 import org.jetbrains.jewel.ui.component.Text
 import org.jetbrains.jewel.ui.component.TextField
@@ -132,10 +137,34 @@ fun NoteCard(
     onEdit: (String, String) -> Unit,
     onDelete: (String) -> Unit,
 ) {
+    if (whisper.kind == WhisperKind.MACHINE) {
+        Row(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier.width(2.dp).fillMaxHeight()
+                    .background(JewelTheme.globalColors.outlines.focused),
+            )
+            NoteCardBody(whisper, anchor, paths, project, onNavigate, onEdit, onDelete, Modifier.weight(1f))
+        }
+    } else {
+        NoteCardBody(whisper, anchor, paths, project, onNavigate, onEdit, onDelete, Modifier)
+    }
+}
+
+@Composable
+private fun NoteCardBody(
+    whisper: Whisper,
+    anchor: ResolvedAnchor?,
+    paths: WhisperPaths?,
+    project: Project,
+    onNavigate: (Whisper) -> Unit,
+    onEdit: (String, String) -> Unit,
+    onDelete: (String) -> Unit,
+    modifier: Modifier,
+) {
     var editing by remember(whisper.id) { mutableStateOf(false) }
     var editText by remember(whisper.id) { mutableStateOf(TextFieldValue(whisper.what)) }
 
-    Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
+    Column(modifier = modifier.fillMaxWidth().padding(8.dp)) {
         if (editing) {
             TextField(
                 value = editText,
@@ -167,14 +196,23 @@ fun NoteCard(
                 }
                 LocationLabel(whisper, anchor)
             }
-            // Machine whispers have no `how` (Task 29 replaces this with an agent badge instead).
-            whisper.how?.let { how ->
+            // Machine whispers have no `how`; the agent badge stands in its place (D28).
+            if (whisper.kind == WhisperKind.MACHINE) {
                 Text(
-                    how.chipLabel(),
+                    "🤖 ${whisper.who}",
                     modifier = Modifier
                         .background(LocalContentColor.current.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
                         .padding(horizontal = 4.dp),
                 )
+            } else {
+                whisper.how?.let { how ->
+                    Text(
+                        how.chipLabel(),
+                        modifier = Modifier
+                            .background(LocalContentColor.current.copy(alpha = 0.1f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 4.dp),
+                    )
+                }
             }
         }
 

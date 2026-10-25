@@ -26,6 +26,11 @@ class TimelineRowsTest {
         what = what, timestamp = at.toString(), who = "roticagas", how = How.FIND_USAGES,
     )
 
+    private fun m(id: String, at: Instant) = Whisper(
+        id = id, kind = WhisperKind.MACHINE, anchorType = AnchorType.FLOATING,
+        what = "machine note $id", timestamp = at.toString(), who = "claude-code",
+    )
+
     @Test
     fun `sorted by when ascending regardless of input order`() {
         val h1 = h("h1", at(0))
@@ -103,6 +108,22 @@ class TimelineRowsTest {
             emptySet(),
         ).single() as SystemGroupRow
         assertEquals("🔍 3 searches · Find Usages: docNo, Find Text: TokenService…", group3.summary)
+    }
+
+    @Test
+    fun `machine whisper is an expanded NoteRow and splits system runs`() {
+        val s1 = s("s1", at(0), "Find Usages: `docNo`")
+        val m1 = m("m1", at(10))
+        val s2 = s("s2", at(20), "Find Text: `TokenService`")
+
+        val rows = TimelineRows.build(listOf(s1, m1, s2), emptyMap(), emptySet())
+
+        assertEquals(3, rows.size)
+        assertTrue(rows[0] is SystemGroupRow)
+        assertEquals("s1", rows[0].key)
+        assertEquals(NoteRow(m1, null), rows[1])
+        assertTrue(rows[2] is SystemGroupRow)
+        assertEquals("s2", rows[2].key)
     }
 
     @Test

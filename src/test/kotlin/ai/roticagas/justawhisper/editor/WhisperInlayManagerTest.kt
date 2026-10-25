@@ -39,6 +39,12 @@ class WhisperInlayManagerTest : BasePlatformTestCase() {
         what = what, timestamp = "2026-10-25T00:00:00Z", who = "roticagas", how = How.TYPED,
     )
 
+    private fun machineWhisper(id: String, line: Int, what: String = "machine note") = Whisper(
+        id = id, kind = WhisperKind.MACHINE, anchorType = AnchorType.POINT,
+        what = what, timestamp = "2026-10-25T00:00:00Z", who = "claude-code",
+        where = Where(filePath = "A.kt", originalLine = line, lineContentSnapshot = "line$line"),
+    )
+
     private fun systemWhisper(id: String, line: Int, what: String = "system note") = Whisper(
         id = id, kind = WhisperKind.SYSTEM, anchorType = AnchorType.POINT,
         what = what, timestamp = "2026-10-25T00:00:00Z", who = "roticagas", how = How.FIND_USAGES,
@@ -86,6 +92,17 @@ class WhisperInlayManagerTest : BasePlatformTestCase() {
 
         val renderer = ourInlays(myFixture.editor).single().renderer as WhisperGhostRenderer
         assertEquals("🍃 ms vs s", renderer.text)
+    }
+
+    fun testMachinePointWhisperShowsRobotPrefix() = runBlocking {
+        myFixture.configureByText("A.kt", "line1\nline2\nline3\n")
+        val store = newStore()
+        store.add(machineWhisper("w-1", line = 2))
+
+        manager(store, mapOf("w-1" to ResolvedAnchor(2, AnchorStatus.UNCHANGED))).refresh(myFixture.editor)
+
+        val renderer = ourInlays(myFixture.editor).single().renderer as WhisperGhostRenderer
+        assertTrue(renderer.text.startsWith("🤖 "))
     }
 
     fun testDeletedAnchorNoInlay() = runBlocking {

@@ -102,7 +102,8 @@ class WhisperInlayManager(
                 val offset = editor.document.getLineEndOffset(line0)
                 val plain = MarkdownText.toPlain(whisper.what)
                 val truncated = if (plain.length > 60) plain.take(60) + "…" else plain
-                val renderer = WhisperGhostRenderer(whisper.id, "🍃 $truncated", plain)
+                val prefix = if (whisper.kind == WhisperKind.MACHINE) "🤖 " else "🍃 "
+                val renderer = WhisperGhostRenderer(whisper.id, "$prefix$truncated", plain)
                 val inlay = editor.inlayModel.addAfterLineEndElement(offset, false, renderer)
                 inlay?.putUserData(WHISPER_INLAY_KEY, true)
             }
