@@ -75,5 +75,7 @@
                 text="Copy Whisper Instructions for AI" icon="AllIcons.Actions.Copy">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
+        <action id="JustAWhisper.FloatingWhisper" class="ai.roticagas.justawhisper.capture.NewFloatingWhisperAction"
+                text="New Floating Whisper"/>
     </actions>
 </idea-plugin>
