@@ -14,11 +14,14 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * Consent + download flow for the whisper.cpp model, shared by every voice-capture entry point
  * (the global push-to-talk shortcut, the Whisper popup's record button). [readyMessage] is the
- * only thing that differs between callers; [installInProgress] is the caller's own guard — each
- * caller owns one instance so two independent entry points never race each other's download.
+ * only thing that differs between callers. [installInProgress] is a single guard shared by every
+ * caller — a per-caller guard would let two entry points race each other's download into the
+ * same `<file>.part` path (checksum mismatch, one deleting the file the other is still writing).
  */
 object ModelInstallPrompt {
-    fun offer(project: Project, modelManager: ModelManager, installInProgress: AtomicBoolean, readyMessage: String) {
+    private val installInProgress = AtomicBoolean(false)
+
+    fun offer(project: Project, modelManager: ModelManager, readyMessage: String) {
         if (!installInProgress.compareAndSet(false, true)) return // already downloading; don't start a second one
         val spec = ModelCatalog.DEFAULT
         val sizeMb = spec.sizeBytes / (1024 * 1024)

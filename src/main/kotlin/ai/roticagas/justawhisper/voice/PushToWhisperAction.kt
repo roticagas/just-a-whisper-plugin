@@ -33,7 +33,6 @@ import java.awt.AWTEvent
 import java.awt.event.FocusEvent
 import java.awt.event.KeyEvent
 import java.awt.event.WindowEvent
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * `JustAWhisper.PushToWhisper` (D21): hold the shortcut to record, release to transcribe and save.
@@ -52,7 +51,6 @@ class PushToWhisperAction : DumbAwareAction() {
 
     private val sttClient: SttClient get() = ApplicationManager.getApplication().service()
     private val modelManager = ModelManager(ModelCatalog.modelsDir(), ModelManager.httpDownloader())
-    private val installInProgress = AtomicBoolean(false)
 
     @Volatile private var pendingPrompt: String = ""
     @Volatile private var activeProject: Project? = null
@@ -98,7 +96,7 @@ class PushToWhisperAction : DumbAwareAction() {
     override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
 
     private fun offerModelInstall(project: Project) {
-        ModelInstallPrompt.offer(project, modelManager, installInProgress, "Speech model ready — hold the shortcut to try it.")
+        ModelInstallPrompt.offer(project, modelManager, "Speech model ready — hold the shortcut to try it.")
     }
 
     private fun installKeyDispatcher() {

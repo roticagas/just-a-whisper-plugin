@@ -4,7 +4,6 @@ import ai.roticagas.justawhisper.capture.CaptureTarget
 import ai.roticagas.justawhisper.capture.ImageInputs
 import ai.roticagas.justawhisper.capture.WhisperCaptureService
 import ai.roticagas.justawhisper.model.AnchorType
-import ai.roticagas.justawhisper.model.How
 import ai.roticagas.justawhisper.voice.AudioCapture
 import ai.roticagas.justawhisper.voice.ModelInstallPrompt
 import ai.roticagas.justawhisper.voice.PttOutcome
@@ -36,7 +35,6 @@ import java.awt.BorderLayout
 import java.awt.FlowLayout
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
-import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.JButton
 import javax.swing.JLabel
 import javax.swing.JPanel
@@ -53,6 +51,9 @@ object WhisperPopup {
         // Set and read only from the EDT (key listener, invokeLater callbacks): guards against a
         // second Enter firing another save while the first one's IO is still in flight.
         var saving = false
+
+        // Whether any dictated text was inserted this session — decides How.VOICE vs How.TYPED on save.
+        var usedVoice = false
 
         fun refreshImages() {
             imagesPanel.removeAll()
@@ -83,7 +84,7 @@ object WhisperPopup {
             val cs = CoroutineScope(SupervisorJob())
             cs.launch {
                 try {
-                    captureService.captureHuman(target, model.text, How.TYPED, model.images)
+                    captureService.captureHuman(target, model.text, howFor(usedVoice), model.images)
                     ApplicationManager.getApplication().invokeLater { popup.cancel() }
                 } catch (e: Exception) {
                     ApplicationManager.getApplication().invokeLater {
@@ -102,7 +103,6 @@ object WhisperPopup {
         // global push-to-talk shortcut uses), scoped to this popup's lifetime. Prompt-priming via
         // PromptBuilder (which the global shortcut does) is out of scope here — this transcribes
         // with an empty prompt; that can be added later without touching this interface.
-        val installInProgress = AtomicBoolean(false)
         val modelManager = ModelManager(ModelCatalog.modelsDir(), ModelManager.httpDownloader())
         val voiceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -112,6 +112,7 @@ object WhisperPopup {
             when (outcome) {
                 is PttOutcome.Text -> ApplicationManager.getApplication().invokeLater {
                     if (saving) return@invokeLater // popup is already closing; drop a late result
+                    usedVoice = true
                     textArea.text = if (textArea.text.isBlank()) outcome.text else "${textArea.text} ${outcome.text}"
                     textArea.requestFocusInWindow()
                 }
@@ -144,7 +145,7 @@ object WhisperPopup {
             when (controller.state.value) {
                 PttState.IDLE -> {
                     if (modelManager.installed(ModelCatalog.DEFAULT) == null) {
-                        ModelInstallPrompt.offer(project, modelManager, installInProgress, "Speech model ready — click 🎙 to try it.")
+                        ModelInstallPrompt.offer(project, modelManager, "Speech model ready — click 🎙 to try it.")
                     } else {
                         controller.press(target)
                     }
@@ -229,6 +230,10 @@ object WhisperPopup {
             // The file chooser triggered by the 📎 button takes window focus; the popup must
             // outlive that deactivation instead of closing (and discarding the typed text) under it.
             .setCancelOnWindowDeactivation(false)
+            // Disables AbstractPopup's own default close-on-Escape, which otherwise intercepts
+            // Escape before the KeyListener below ever sees it. With this off, our own
+            // VK_ESCAPE branch (via escActionFor) is Escape's only path to closing this popup.
+            .setCancelKeyEnabled(false)
             .createPopup()
 
         // However the popup closes, release the mic and stop the state collector — it would
