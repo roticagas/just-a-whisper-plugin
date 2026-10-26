@@ -41,7 +41,7 @@ fun TimelineScreen(vm: TimelineViewModel) {
         if (rows.isEmpty()) {
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 val shortcut = KeymapUtil.getFirstKeyboardShortcutText("JustAWhisper.Whisper")
-                Text("No whispers yet — press $shortcut in the editor.")
+                Text("No whispers yet — press $shortcut in the editor, or type below for a floating whisper.")
             }
         } else {
             LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth(), state = listState) {

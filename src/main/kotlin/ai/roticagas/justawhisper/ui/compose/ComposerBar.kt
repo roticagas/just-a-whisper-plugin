@@ -30,7 +30,7 @@ fun ComposerBar(onSubmit: (String, (Boolean) -> Unit) -> Unit) {
     TextField(
         value = value,
         onValueChange = { value = it },
-        placeholder = { Text("Whisper a thought…") },
+        placeholder = { Text("☁ Floating whisper…") },
         modifier = Modifier
             .fillMaxWidth()
             .padding(8.dp)

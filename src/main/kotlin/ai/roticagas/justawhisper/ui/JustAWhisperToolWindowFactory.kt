@@ -12,8 +12,12 @@ import org.jetbrains.jewel.bridge.theme.SwingBridgeTheme
 
 class JustAWhisperToolWindowFactory : ToolWindowFactory, DumbAware {
     override fun init(toolWindow: ToolWindow) {
-        val copyFormatAction = ActionManager.getInstance().getAction("JustAWhisper.CopyFormatForAi")
-        if (copyFormatAction != null) toolWindow.setTitleActions(listOf(copyFormatAction))
+        val actionManager = ActionManager.getInstance()
+        val titleActions = listOfNotNull(
+            actionManager.getAction("JustAWhisper.FloatingWhisper"),
+            actionManager.getAction("JustAWhisper.CopyFormatForAi"),
+        )
+        toolWindow.setTitleActions(titleActions)
     }
 
     override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
