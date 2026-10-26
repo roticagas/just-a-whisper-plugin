@@ -19,12 +19,9 @@ import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonDataKeys
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.service
-import com.intellij.openapi.progress.ProgressIndicator
-import com.intellij.openapi.progress.Task
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.guessProjectDir
-import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.wm.ToolWindowManager
 import git4idea.repo.GitRepositoryManager
@@ -101,39 +98,7 @@ class PushToWhisperAction : DumbAwareAction() {
     override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.BGT
 
     private fun offerModelInstall(project: Project) {
-        if (!installInProgress.compareAndSet(false, true)) return // already downloading; don't start a second one
-        val spec = ModelCatalog.DEFAULT
-        val sizeMb = spec.sizeBytes / (1024 * 1024)
-        val yes = Messages.showYesNoDialog(
-            project,
-            "Push to Whisper needs a ${sizeMb}MB speech model from Hugging Face (ggerganov/whisper.cpp). " +
-                "Audio never leaves this computer. Download it now?",
-            "Download Speech Model",
-            Messages.getQuestionIcon(),
-        )
-        if (yes != Messages.YES) {
-            installInProgress.set(false) // declined; the next press asks again
-            return
-        }
-        object : Task.Backgroundable(project, "Downloading speech model", true) {
-            override fun run(indicator: ProgressIndicator) {
-                indicator.isIndeterminate = false
-                val result = modelManager.install(spec) { bytes ->
-                    indicator.checkCanceled()
-                    indicator.fraction = bytes.toDouble() / spec.sizeBytes
-                }
-                ApplicationManager.getApplication().invokeLater {
-                    result.fold(
-                        onSuccess = { notify(project, "Speech model ready — hold the shortcut to try it.", NotificationType.INFORMATION) },
-                        onFailure = { e -> notify(project, "Speech model download failed: ${e.message}", NotificationType.ERROR) },
-                    )
-                }
-            }
-
-            override fun onFinished() {
-                installInProgress.set(false)
-            }
-        }.queue()
+        ModelInstallPrompt.offer(project, modelManager, installInProgress, "Speech model ready — hold the shortcut to try it.")
     }
 
     private fun installKeyDispatcher() {
