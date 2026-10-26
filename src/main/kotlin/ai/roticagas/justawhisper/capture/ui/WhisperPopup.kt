@@ -5,6 +5,14 @@ import ai.roticagas.justawhisper.capture.ImageInputs
 import ai.roticagas.justawhisper.capture.WhisperCaptureService
 import ai.roticagas.justawhisper.model.AnchorType
 import ai.roticagas.justawhisper.model.How
+import ai.roticagas.justawhisper.voice.AudioCapture
+import ai.roticagas.justawhisper.voice.ModelInstallPrompt
+import ai.roticagas.justawhisper.voice.PttOutcome
+import ai.roticagas.justawhisper.voice.PttState
+import ai.roticagas.justawhisper.voice.PushToWhisperController
+import ai.roticagas.justawhisper.voice.stt.ModelCatalog
+import ai.roticagas.justawhisper.voice.stt.ModelManager
+import ai.roticagas.justawhisper.voice.stt.SttClient
 import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.NotificationType
 import com.intellij.openapi.application.ApplicationManager
@@ -15,15 +23,20 @@ import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.ui.popup.JBPopupFactory
+import com.intellij.openapi.ui.popup.JBPopupListener
+import com.intellij.openapi.ui.popup.LightweightWindowEvent
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTextArea
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.awt.BorderLayout
 import java.awt.FlowLayout
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.swing.JButton
 import javax.swing.JLabel
 import javax.swing.JPanel
@@ -85,6 +98,74 @@ object WhisperPopup {
             }
         }
 
+        // Record-button voice capture: its own PushToWhisperController instance (same class the
+        // global push-to-talk shortcut uses), scoped to this popup's lifetime. Prompt-priming via
+        // PromptBuilder (which the global shortcut does) is out of scope here — this transcribes
+        // with an empty prompt; that can be added later without touching this interface.
+        val installInProgress = AtomicBoolean(false)
+        val modelManager = ModelManager(ModelCatalog.modelsDir(), ModelManager.httpDownloader())
+        val voiceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+        // Called off-EDT by the controller (mirrors PushToWhisperAction.handleResult) — every
+        // Swing mutation below must go through invokeLater.
+        fun handleVoiceOutcome(outcome: PttOutcome) {
+            when (outcome) {
+                is PttOutcome.Text -> ApplicationManager.getApplication().invokeLater {
+                    if (saving) return@invokeLater // popup is already closing; drop a late result
+                    textArea.text = if (textArea.text.isBlank()) outcome.text else "${textArea.text} ${outcome.text}"
+                    textArea.requestFocusInWindow()
+                }
+                is PttOutcome.Empty -> ApplicationManager.getApplication().invokeLater {
+                    NotificationGroupManager.getInstance()
+                        .getNotificationGroup("Just A Whisper")
+                        .createNotification("Didn't catch that", NotificationType.INFORMATION)
+                        .notify(project)
+                }
+                is PttOutcome.TooShort, is PttOutcome.Cancelled -> Unit // silent, matches PushToWhisperAction's D21 behavior
+                is PttOutcome.Failed -> ApplicationManager.getApplication().invokeLater {
+                    NotificationGroupManager.getInstance()
+                        .getNotificationGroup("Just A Whisper")
+                        .createNotification(outcome.message, NotificationType.ERROR)
+                        .notify(project)
+                }
+            }
+        }
+
+        val controller = PushToWhisperController(
+            voiceScope,
+            { System.currentTimeMillis() },
+            AudioCapture(),
+            { samples -> ApplicationManager.getApplication().service<SttClient>().transcribe(samples, ModelCatalog.LANGUAGE, "") },
+            { outcome, _ -> handleVoiceOutcome(outcome) },
+        )
+
+        val micButton = JButton("🎙")
+        micButton.addActionListener {
+            when (controller.state.value) {
+                PttState.IDLE -> {
+                    if (modelManager.installed(ModelCatalog.DEFAULT) == null) {
+                        ModelInstallPrompt.offer(project, modelManager, installInProgress, "Speech model ready — click 🎙 to try it.")
+                    } else {
+                        controller.press(target)
+                    }
+                }
+                PttState.RECORDING -> controller.release()
+                PttState.TRANSCRIBING -> Unit // ignore clicks while transcribing
+            }
+        }
+        voiceScope.launch {
+            controller.state.collect { state ->
+                ApplicationManager.getApplication().invokeLater {
+                    micButton.text = when (state) {
+                        PttState.IDLE -> "🎙"
+                        PttState.RECORDING -> "⏹"
+                        PttState.TRANSCRIBING -> "⏳"
+                    }
+                    micButton.isEnabled = state != PttState.TRANSCRIBING
+                }
+            }
+        }
+
         val attachButton = JButton("📎")
         attachButton.addActionListener {
             val descriptor = FileChooserDescriptorFactory.createSingleFileDescriptor()
@@ -97,9 +178,13 @@ object WhisperPopup {
             }
         }
 
+        val buttonsPanel = JPanel(FlowLayout(FlowLayout.RIGHT, 4, 0))
+        buttonsPanel.add(micButton)
+        buttonsPanel.add(attachButton)
+
         val headerRow = JPanel(BorderLayout())
         headerRow.add(headerLabel, BorderLayout.WEST)
-        headerRow.add(attachButton, BorderLayout.EAST)
+        headerRow.add(buttonsPanel, BorderLayout.EAST)
 
         val root = JPanel(BorderLayout())
         root.add(headerRow, BorderLayout.NORTH)
@@ -115,11 +200,14 @@ object WhisperPopup {
                     }
                     e.keyCode == KeyEvent.VK_ENTER -> {
                         e.consume()
-                        save()
+                        if (shouldSaveOnEnter(controller.state.value)) save()
                     }
                     e.keyCode == KeyEvent.VK_ESCAPE -> {
                         e.consume()
-                        popup.cancel()
+                        when (escActionFor(controller.state.value)) {
+                            EscAction.CANCEL_RECORDING -> controller.cancel()
+                            EscAction.CLOSE_POPUP -> popup.cancel()
+                        }
                     }
                     e.keyCode == KeyEvent.VK_V && (e.isControlDown || e.isMetaDown) -> {
                         val pending = ImageInputs.fromClipboard()
@@ -142,6 +230,15 @@ object WhisperPopup {
             // outlive that deactivation instead of closing (and discarding the typed text) under it.
             .setCancelOnWindowDeactivation(false)
             .createPopup()
+
+        // However the popup closes, release the mic and stop the state collector — it would
+        // otherwise run (and, if mid-recording, keep the microphone open) forever.
+        popup.addListener(object : JBPopupListener {
+            override fun onClosed(event: LightweightWindowEvent) {
+                controller.cancel()
+                voiceScope.cancel()
+            }
+        })
 
         if (editor != null) {
             popup.showInBestPositionFor(editor)
