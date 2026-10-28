@@ -3,7 +3,6 @@ package ai.roticagas.justawhisper.capture.ui
 import ai.roticagas.justawhisper.capture.CaptureTarget
 import ai.roticagas.justawhisper.capture.ImageInputs
 import ai.roticagas.justawhisper.capture.WhisperCaptureService
-import ai.roticagas.justawhisper.model.AnchorType
 import ai.roticagas.justawhisper.voice.AudioCapture
 import ai.roticagas.justawhisper.voice.ModelInstallPrompt
 import ai.roticagas.justawhisper.voice.PromptBuilder
@@ -258,15 +257,6 @@ object WhisperPopup {
             popup.showInBestPositionFor(editor)
         } else {
             popup.showCenteredInCurrentWindow(project)
-        }
-    }
-
-    private fun headerFor(target: CaptureTarget): String {
-        val where = target.where
-        return if (target.anchorType == AnchorType.POINT && where != null) {
-            "📍 ${where.filePath.substringAfterLast('/')}:${where.originalLine}"
-        } else {
-            "☁ Floating"
         }
     }
 }

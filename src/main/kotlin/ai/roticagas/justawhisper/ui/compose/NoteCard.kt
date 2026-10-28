@@ -5,6 +5,7 @@ package ai.roticagas.justawhisper.ui.compose
 import ai.roticagas.justawhisper.anchor.AnchorStatus
 import ai.roticagas.justawhisper.anchor.ResolvedAnchor
 import ai.roticagas.justawhisper.model.How
+import ai.roticagas.justawhisper.model.Where
 import ai.roticagas.justawhisper.model.Whisper
 import ai.roticagas.justawhisper.model.WhisperKind
 import ai.roticagas.justawhisper.model.instant
@@ -64,6 +65,31 @@ private fun How.chipLabel(): String = when (this) {
     How.FIND_USAGES, How.FIND_TEXT -> name.lowercase()
 }
 
+// Pure string-building for LocationLabel below, pulled out so it's directly unit-testable —
+// this codebase has no Compose UI test infrastructure (see LocationLabelTextTest). A BLOCK
+// whisper's `where.endLine` extends each of these to a "start-end" range; a POINT whisper's
+// `where.endLine` is always null, so these fall back to exactly the pre-existing single-line text.
+internal fun unchangedLocationText(fileName: String, where: Where, anchor: ResolvedAnchor?): String {
+    val start = anchor?.line ?: where.originalLine
+    val end = anchor?.endLine ?: where.endLine
+    return if (end != null) "📍 $fileName:$start-$end" else "📍 $fileName:$start"
+}
+
+internal fun shiftedLocationText(fileName: String, where: Where, anchor: ResolvedAnchor): String {
+    val origEnd = where.endLine
+    return if (origEnd != null) {
+        val newEnd = anchor.endLine ?: origEnd
+        "📍 $fileName:${where.originalLine}-$origEnd→${anchor.line}-$newEnd"
+    } else {
+        "📍 $fileName:${where.originalLine}→${anchor.line}"
+    }
+}
+
+internal fun deletedLocationSpan(where: Where): String {
+    val end = where.endLine
+    return if (end != null) "${where.originalLine}-$end" else "${where.originalLine}"
+}
+
 @Composable
 private fun LocationLabel(whisper: Whisper, anchor: ResolvedAnchor?) {
     val where = whisper.where
@@ -75,13 +101,13 @@ private fun LocationLabel(whisper: Whisper, anchor: ResolvedAnchor?) {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         when (anchor?.status) {
             AnchorStatus.SHIFTED ->
-                Text("📍 $fileName:${where.originalLine}→${anchor.line}")
+                Text(shiftedLocationText(fileName, where, anchor))
             AnchorStatus.DELETED -> {
                 Text("📍 $fileName:")
-                Text("${where.originalLine}", textDecoration = TextDecoration.LineThrough)
+                Text(deletedLocationSpan(where), textDecoration = TextDecoration.LineThrough)
             }
             AnchorStatus.UNCHANGED, null ->
-                Text("📍 $fileName:${anchor?.line ?: where.originalLine}")
+                Text(unchangedLocationText(fileName, where, anchor))
         }
         Text(
             when (anchor?.status) {

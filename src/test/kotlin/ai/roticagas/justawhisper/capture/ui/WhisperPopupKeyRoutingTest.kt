@@ -1,6 +1,8 @@
 package ai.roticagas.justawhisper.capture.ui
 
+import ai.roticagas.justawhisper.capture.CaptureTarget
 import ai.roticagas.justawhisper.model.How
+import ai.roticagas.justawhisper.model.Where
 import ai.roticagas.justawhisper.voice.PttState
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -24,5 +26,26 @@ class WhisperPopupKeyRoutingTest {
     fun `how is Voice once any dictated text was inserted, Typed otherwise`() {
         assertEquals(How.TYPED, howFor(usedVoice = false))
         assertEquals(How.VOICE, howFor(usedVoice = true))
+    }
+
+    @Test
+    fun `header shows a range for a BLOCK target, a single line for POINT, Floating otherwise`() {
+        val pointTarget = CaptureTarget(
+            where = Where("src/Foo.kt", null, 10, lineContentSnapshot = "line"),
+            document = null,
+            line1 = 10,
+        )
+        assertEquals("📍 Foo.kt:10", headerFor(pointTarget))
+
+        val blockTarget = CaptureTarget(
+            where = Where("src/Foo.kt", null, 10, lineContentSnapshot = "line", endLine = 15),
+            document = null,
+            line1 = 10,
+            endLine1 = 15,
+        )
+        assertEquals("📍 Foo.kt:10-15", headerFor(blockTarget))
+
+        val floatingTarget = CaptureTarget(where = null, document = null, line1 = null)
+        assertEquals("☁ Floating", headerFor(floatingTarget))
     }
 }
