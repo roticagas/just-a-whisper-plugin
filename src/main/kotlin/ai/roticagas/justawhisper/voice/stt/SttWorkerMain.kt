@@ -25,6 +25,11 @@ object SttWorkerMain {
                 val (req, samples) = SttProtocol.readRequest(stdin) ?: return
                 val response = runCatching {
                     val params = WhisperFullParams()
+                    // whisper.cpp's own default (left in place when nThreads <= 0, see
+                    // WhisperJNI.cpp's newWhisperFullParams) caps at 4 regardless of how many
+                    // cores the machine actually has. availableProcessors() reflects the host's
+                    // real core count, not this worker JVM's own small heap/-Xmx256m footprint.
+                    params.nThreads = Runtime.getRuntime().availableProcessors()
                     // `language = "auto"` alone makes whisper.cpp auto-detect and then transcribe.
                     // `detectLanguage = true` is a DIFFERENT mode: detect the language and return
                     // without transcribing at all — setting it here would make every "auto" request
