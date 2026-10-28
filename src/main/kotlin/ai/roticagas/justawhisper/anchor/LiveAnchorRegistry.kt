@@ -1,5 +1,6 @@
 package ai.roticagas.justawhisper.anchor
 
+import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.editor.RangeMarker
@@ -24,16 +25,22 @@ class LiveAnchorRegistry {
         markers[id] = Tracked(document.createRangeMarker(start, end), wasBlank = start == end)
     }
 
+    // Called from AnchorService's background refresh (Dispatchers.Default) as well as from the
+    // EDT, so the RangeMarker/Document reads below must take the read lock themselves rather than
+    // assuming the caller already holds it.
     fun currentLine(id: String): LiveLine? {
         val tracked = markers[id] ?: return null
-        val marker = tracked.marker
-        if (!marker.isValid) return LiveLine.Gone
-        val collapsed = marker.startOffset == marker.endOffset
-        // A marker that started on a blank line is collapsed by nature, not because its line was
-        // deleted; only a marker that collapsed after tracking a non-blank line signals deletion.
-        if (collapsed && !tracked.wasBlank) return LiveLine.Gone
-        val line0 = marker.document.getLineNumber(marker.startOffset)
-        return LiveLine.At(line0 + 1)
+        return ReadAction.compute<LiveLine, Throwable> {
+            val marker = tracked.marker
+            if (!marker.isValid) return@compute LiveLine.Gone
+            val collapsed = marker.startOffset == marker.endOffset
+            // A marker that started on a blank line is collapsed by nature, not because its line
+            // was deleted; only a marker that collapsed after tracking a non-blank line signals
+            // deletion.
+            if (collapsed && !tracked.wasBlank) return@compute LiveLine.Gone
+            val line0 = marker.document.getLineNumber(marker.startOffset)
+            LiveLine.At(line0 + 1)
+        }
     }
 
     fun clear() {
