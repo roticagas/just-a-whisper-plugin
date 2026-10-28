@@ -3,9 +3,11 @@ package ai.roticagas.justawhisper.storage
 import ai.roticagas.justawhisper.model.AnchorType
 import ai.roticagas.justawhisper.model.WhisperKind
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.fasterxml.jackson.databind.node.ObjectNode
 import com.networknt.schema.JsonSchemaFactory
 import com.networknt.schema.SpecVersion
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -61,6 +63,22 @@ class SchemaFixturesTest {
         assertTrue((doc.whispers[1].where?.endLine ?: 0) > (doc.whispers[1].where?.originalLine ?: 0))
         assertEquals(text, WhisperJsonl.encode(doc))
         text.lines().filter { it.isNotBlank() }.forEach { validateAgainstSchema(it) }
+    }
+
+    @Test
+    fun `a BLOCK with a null endLine or endLineContentSnapshot fails the schema`() {
+        val blockLine = File("schema/fixtures/v1-block.jsonl").readText().lines()
+            .first { it.isNotBlank() && mapper.readTree(it)["anchorType"].asText() == "block" }
+        validateAgainstSchema(blockLine) // sanity: the unmodified record is valid
+
+        for (field in listOf("endLine", "endLineContentSnapshot")) {
+            val record = mapper.readTree(blockLine) as ObjectNode
+            (record["where"] as ObjectNode).putNull(field)
+            val errors = schema.validate(record)
+            assertFalse("expected a schema violation for a BLOCK with \"$field\": null", errors.isEmpty())
+            // Both validators reject it too — the schema must not be more lenient than they are.
+            assertEquals(0, WhisperJsonl.decode(mapper.writeValueAsString(record)).whispers.size)
+        }
     }
 
     @Test

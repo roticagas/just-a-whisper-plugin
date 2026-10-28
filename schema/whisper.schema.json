@@ -45,7 +45,17 @@
     },
     {
       "if": { "properties": { "anchorType": { "const": "block" } } },
-      "then": { "properties": { "where": { "required": ["endLine", "endLineContentSnapshot"] } } }
+      "then": {
+        "properties": {
+          "where": {
+            "required": ["endLine", "endLineContentSnapshot"],
+            "properties": {
+              "endLine": { "type": "integer", "minimum": 1 },
+              "endLineContentSnapshot": { "type": "string" }
+            }
+          }
+        }
+      }
     }
   ]
 }
