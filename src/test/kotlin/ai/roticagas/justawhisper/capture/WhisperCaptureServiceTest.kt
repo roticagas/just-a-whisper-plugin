@@ -1,11 +1,13 @@
 package ai.roticagas.justawhisper.capture
 
 import ai.roticagas.justawhisper.anchor.LiveAnchorRegistry
+import ai.roticagas.justawhisper.anchor.LiveBlock
 import ai.roticagas.justawhisper.anchor.LiveLine
 import ai.roticagas.justawhisper.breadcrumb.Breadcrumb
 import ai.roticagas.justawhisper.breadcrumb.BreadcrumbLog
 import ai.roticagas.justawhisper.git.ExcludeResult
 import ai.roticagas.justawhisper.model.How
+import ai.roticagas.justawhisper.model.Where
 import ai.roticagas.justawhisper.model.Whisper
 import ai.roticagas.justawhisper.model.WhisperKind
 import ai.roticagas.justawhisper.storage.AttachmentStore
@@ -55,6 +57,24 @@ class WhisperCaptureServiceTest : BasePlatformTestCase() {
         assertTrue(whisper.who.isNotBlank())
         assertEquals(listOf(whisper), store.whispers.value)
         assertTrue(project.service<LiveAnchorRegistry>().currentLine(whisper.id) is LiveLine.At)
+    }
+
+    fun testCaptureHumanWithBlockTargetTracksBothBoundaries() = runBlocking {
+        myFixture.configureByText("Block.kt", "a\nb\nc\nd\ne\n")
+        val document = myFixture.editor.document
+        val where = Where(
+            filePath = "Block.kt",
+            originalLine = 2,
+            lineContentSnapshot = "b",
+            endLine = 4,
+            endLineContentSnapshot = "d",
+        )
+        val blockTarget = CaptureTarget(where = where, document = document, line1 = 2, endLine1 = 4)
+        val (store, paths) = newStoreAndPaths()
+
+        val whisper = service(store, paths).captureHuman(blockTarget, "note text", How.VOICE)
+
+        assertEquals(LiveBlock.At(2, 4), project.service<LiveAnchorRegistry>().currentBlock(whisper.id))
     }
 
     fun testBlankTextThrowsAndStoreStaysEmpty() {

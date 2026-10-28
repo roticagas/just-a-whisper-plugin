@@ -91,6 +91,9 @@ class WhisperCaptureService(
             anchors.track(whisper.id, target.document, target.line1)
             computeBaseLineAsync(whisper.id, target.where!!, target.document.text)
         }
+        if (target.anchorType == AnchorType.BLOCK && target.document != null && target.line1 != null && target.endLine1 != null) {
+            anchors.trackBlock(whisper.id, target.document, target.line1, target.endLine1)
+        }
         return whisper
     }
 

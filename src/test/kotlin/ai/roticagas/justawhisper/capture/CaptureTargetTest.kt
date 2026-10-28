@@ -39,4 +39,28 @@ class CaptureTargetTest : BasePlatformTestCase() {
         assertEquals(AnchorType.POINT, target.anchorType)
         assertEquals("", target.where?.lineContentSnapshot)
     }
+
+    fun testMultiLineSelectionResolvesToBlock() {
+        myFixture.configureByText("A.kt", "a\nb\nc\nd\ne\n")
+        myFixture.editor.selectionModel.setSelection(
+            myFixture.editor.document.getLineStartOffset(1), // start of "b"
+            myFixture.editor.document.getLineEndOffset(3), // end of "d"
+        )
+
+        val target = resolver().resolve(myFixture.editor)
+
+        assertEquals(AnchorType.BLOCK, target.anchorType)
+        assertEquals(2, target.line1)
+        assertEquals(4, target.endLine1)
+    }
+
+    fun testSingleLineSelectionResolvesToPoint() {
+        myFixture.configureByText("A.kt", "a\nb\nc\n")
+        myFixture.editor.selectionModel.setSelection(0, 1) // part of "a" only
+
+        val target = resolver().resolve(myFixture.editor)
+
+        assertEquals(AnchorType.POINT, target.anchorType)
+        assertNull(target.endLine1)
+    }
 }

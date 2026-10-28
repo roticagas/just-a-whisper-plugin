@@ -12,8 +12,18 @@ import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.testFramework.LightVirtualFile
 
-data class CaptureTarget(val where: Where?, val document: Document?, val line1: Int?) {
-    val anchorType: AnchorType get() = if (where != null) AnchorType.POINT else AnchorType.FLOATING
+data class CaptureTarget(
+    val where: Where?,
+    val document: Document?,
+    val line1: Int?,
+    val endLine1: Int? = null,
+) {
+    val anchorType: AnchorType
+        get() = when {
+            where == null -> AnchorType.FLOATING
+            endLine1 != null -> AnchorType.BLOCK
+            else -> AnchorType.POINT
+        }
 }
 
 class CaptureTargetResolver(
@@ -33,6 +43,26 @@ class CaptureTargetResolver(
         val file = FileDocumentManager.getInstance().getFile(document)
         if (file == null || file is LightVirtualFile || projectDir == null) return@compute floating
         val filePath = VfsUtilCore.getRelativePath(file, projectDir, '/') ?: return@compute floating
+
+        if (editor.selectionModel.hasSelection()) {
+            val startLine0 = document.getLineNumber(editor.selectionModel.selectionStart)
+            val endLine0 = document.getLineNumber(editor.selectionModel.selectionEnd)
+            if (endLine0 > startLine0) {
+                val startLine1 = startLine0 + 1
+                val endLine1 = endLine0 + 1
+                val startRange = TextRange(document.getLineStartOffset(startLine0), document.getLineEndOffset(startLine0))
+                val endRange = TextRange(document.getLineStartOffset(endLine0), document.getLineEndOffset(endLine0))
+                val blockWhere = Where(
+                    filePath = filePath,
+                    baseCommit = headOf(file),
+                    originalLine = startLine1,
+                    lineContentSnapshot = document.getText(startRange),
+                    endLine = endLine1,
+                    endLineContentSnapshot = document.getText(endRange),
+                )
+                return@compute CaptureTarget(where = blockWhere, document = document, line1 = startLine1, endLine1 = endLine1)
+            }
+        }
 
         val line0 = editor.caretModel.currentCaret.logicalPosition.line
         val line1 = line0 + 1
