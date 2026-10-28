@@ -183,4 +183,17 @@ class WhisperInlayManagerTest : BasePlatformTestCase() {
         assertEquals(0, ourBlockInlays(myFixture.editor).size)
         assertEquals(0, ourInlays(myFixture.editor).size) // no stray after-line-end inlay either
     }
+
+    fun testRepeatedRefreshDoesNotDuplicateBlockInlay() = runBlocking {
+        myFixture.configureByText("A.kt", "line1\nline2\nline3\nline4\n")
+        val store = newStore()
+        store.add(blockWhisper("w-1", startLine = 2, endLine = 3))
+        val mgr = manager(store, mapOf("w-1" to ResolvedAnchor(2, AnchorStatus.UNCHANGED, endLine = 3)))
+        mgr.refresh(myFixture.editor)
+        assertEquals(1, ourBlockInlays(myFixture.editor).size)
+
+        mgr.refresh(myFixture.editor)
+
+        assertEquals(1, ourBlockInlays(myFixture.editor).size)
+    }
 }
