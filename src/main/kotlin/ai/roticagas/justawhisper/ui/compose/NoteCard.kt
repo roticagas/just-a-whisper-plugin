@@ -4,6 +4,7 @@ package ai.roticagas.justawhisper.ui.compose
 
 import ai.roticagas.justawhisper.anchor.AnchorStatus
 import ai.roticagas.justawhisper.anchor.ResolvedAnchor
+import ai.roticagas.justawhisper.model.AnchorType
 import ai.roticagas.justawhisper.model.How
 import ai.roticagas.justawhisper.model.Where
 import ai.roticagas.justawhisper.model.Whisper
@@ -67,16 +68,17 @@ private fun How.chipLabel(): String = when (this) {
 
 // Pure string-building for LocationLabel below, pulled out so it's directly unit-testable —
 // this codebase has no Compose UI test infrastructure (see LocationLabelTextTest). A BLOCK
-// whisper's `where.endLine` extends each of these to a "start-end" range; a POINT whisper's
-// `where.endLine` is always null, so these fall back to exactly the pre-existing single-line text.
-internal fun unchangedLocationText(fileName: String, where: Where, anchor: ResolvedAnchor?): String {
+// whisper extends each of these to a "start-end" range. Range-vs-line is keyed on the anchor
+// type (as in the editor and the popup header), not on whether `where.endLine` happens to be
+// set, so a POINT always renders exactly the pre-existing single-line text.
+internal fun unchangedLocationText(fileName: String, anchorType: AnchorType, where: Where, anchor: ResolvedAnchor?): String {
     val start = anchor?.line ?: where.originalLine
-    val end = anchor?.endLine ?: where.endLine
+    val end = if (anchorType == AnchorType.BLOCK) anchor?.endLine ?: where.endLine else null
     return if (end != null) "📍 $fileName:$start-$end" else "📍 $fileName:$start"
 }
 
-internal fun shiftedLocationText(fileName: String, where: Where, anchor: ResolvedAnchor): String {
-    val origEnd = where.endLine
+internal fun shiftedLocationText(fileName: String, anchorType: AnchorType, where: Where, anchor: ResolvedAnchor): String {
+    val origEnd = blockEnd(anchorType, where)
     return if (origEnd != null) {
         val newEnd = anchor.endLine ?: origEnd
         "📍 $fileName:${where.originalLine}-$origEnd→${anchor.line}-$newEnd"
@@ -85,10 +87,14 @@ internal fun shiftedLocationText(fileName: String, where: Where, anchor: Resolve
     }
 }
 
-internal fun deletedLocationSpan(where: Where): String {
-    val end = where.endLine
+internal fun deletedLocationSpan(anchorType: AnchorType, where: Where): String {
+    val end = blockEnd(anchorType, where)
     return if (end != null) "${where.originalLine}-$end" else "${where.originalLine}"
 }
+
+/** A BLOCK's original end line; null for every other anchor type, whatever `where.endLine` says. */
+private fun blockEnd(anchorType: AnchorType, where: Where): Int? =
+    if (anchorType == AnchorType.BLOCK) where.endLine else null
 
 @Composable
 private fun LocationLabel(whisper: Whisper, anchor: ResolvedAnchor?) {
@@ -101,13 +107,13 @@ private fun LocationLabel(whisper: Whisper, anchor: ResolvedAnchor?) {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         when (anchor?.status) {
             AnchorStatus.SHIFTED ->
-                Text(shiftedLocationText(fileName, where, anchor))
+                Text(shiftedLocationText(fileName, whisper.anchorType, where, anchor))
             AnchorStatus.DELETED -> {
                 Text("📍 $fileName:")
-                Text(deletedLocationSpan(where), textDecoration = TextDecoration.LineThrough)
+                Text(deletedLocationSpan(whisper.anchorType, where), textDecoration = TextDecoration.LineThrough)
             }
             AnchorStatus.UNCHANGED, null ->
-                Text(unchangedLocationText(fileName, where, anchor))
+                Text(unchangedLocationText(fileName, whisper.anchorType, where, anchor))
         }
         Text(
             when (anchor?.status) {
