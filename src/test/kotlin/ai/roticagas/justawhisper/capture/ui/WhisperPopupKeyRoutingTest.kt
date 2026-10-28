@@ -35,7 +35,7 @@ class WhisperPopupKeyRoutingTest {
             document = null,
             line1 = 10,
         )
-        assertEquals("📍 Foo.kt:10", headerFor(pointTarget))
+        assertEquals("📍 Foo.kt:10", WhisperPopup.headerFor(pointTarget))
 
         val blockTarget = CaptureTarget(
             where = Where("src/Foo.kt", null, 10, lineContentSnapshot = "line", endLine = 15),
@@ -43,9 +43,9 @@ class WhisperPopupKeyRoutingTest {
             line1 = 10,
             endLine1 = 15,
         )
-        assertEquals("📍 Foo.kt:10-15", headerFor(blockTarget))
+        assertEquals("📍 Foo.kt:10-15", WhisperPopup.headerFor(blockTarget))
 
         val floatingTarget = CaptureTarget(where = null, document = null, line1 = null)
-        assertEquals("☁ Floating", headerFor(floatingTarget))
+        assertEquals("☁ Floating", WhisperPopup.headerFor(floatingTarget))
     }
 }
