@@ -38,6 +38,7 @@ import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.ui.HintHint
 import com.intellij.ui.LightweightHint
+import com.intellij.xml.util.XmlStringUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.StateFlow
@@ -272,7 +273,11 @@ private class WhisperGutterIconRenderer(
 ) : GutterIconRenderer() {
     override fun getIcon(): Icon = AllIcons.General.BalloonInformation
 
-    override fun getTooltipText(): String = fullText
+    // Gutter tooltips are rendered as HTML. fullText deliberately keeps raw HTML literals as text
+    // (D24), so it must be escaped here — otherwise e.g. an `<img src=...>` in a whisper would be
+    // fetched on hover, breaking the zero-network guarantee the ghost-text hover keeps via
+    // `html.disable`.
+    override fun getTooltipText(): String = XmlStringUtil.escapeString(fullText)
 
     override fun getClickAction(): AnAction = object : AnAction() {
         override fun actionPerformed(e: AnActionEvent) {

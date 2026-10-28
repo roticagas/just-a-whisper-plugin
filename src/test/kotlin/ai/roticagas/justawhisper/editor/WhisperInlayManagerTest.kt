@@ -243,4 +243,18 @@ class WhisperInlayManagerTest : BasePlatformTestCase() {
 
         assertEquals(2, ourGutterIcons(myFixture.editor).size)
     }
+
+    fun testGutterTooltipEscapesHtml() = runBlocking {
+        myFixture.configureByText("A.kt", "line1\nline2\nline3\n")
+        val store = newStore()
+        store.add(pointWhisper("w-1", line = 2, what = "<b>bold</b> <img src=x onerror=alert(1)>"))
+
+        manager(store, mapOf("w-1" to ResolvedAnchor(2, AnchorStatus.UNCHANGED))).refresh(myFixture.editor)
+
+        val tooltip = ourGutterIcons(myFixture.editor).single().gutterIconRenderer!!.tooltipText!!
+        assertFalse(tooltip, tooltip.contains("<"))
+        assertFalse(tooltip, tooltip.contains(">"))
+        assertTrue(tooltip, tooltip.contains("&lt;b&gt;bold&lt;/b&gt;"))
+        assertTrue(tooltip, tooltip.contains("&lt;img src=x onerror=alert(1)&gt;"))
+    }
 }
