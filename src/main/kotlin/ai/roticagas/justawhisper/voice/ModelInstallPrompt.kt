@@ -12,11 +12,11 @@ import com.intellij.openapi.ui.Messages
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Consent + download flow for the whisper.cpp model, shared by every voice-capture entry point
- * (the global push-to-talk shortcut, the Whisper popup's record button). [readyMessage] is the
- * only thing that differs between callers. [installInProgress] is a single guard shared by every
- * caller — a per-caller guard would let two entry points race each other's download into the
- * same `<file>.part` path (checksum mismatch, one deleting the file the other is still writing).
+ * Consent + download flow for the whisper.cpp model, used by the Whisper popup's record (🎙)
+ * button — the only voice-capture entry point. [readyMessage] is the caller's confirmation text.
+ * [installInProgress] is a single guard shared by every call — a per-call guard would let two
+ * concurrent offers (e.g. from two open popups) race each other's download into the same
+ * `<file>.part` path (checksum mismatch, one deleting the file the other is still writing).
  */
 object ModelInstallPrompt {
     private val installInProgress = AtomicBoolean(false)
