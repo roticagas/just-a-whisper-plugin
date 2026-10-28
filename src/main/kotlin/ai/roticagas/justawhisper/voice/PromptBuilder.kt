@@ -14,7 +14,20 @@ object PromptBuilder {
         val to = (caretLine0 + radius).coerceAtMost(lines.size - 1)
         if (from > to) return emptyList()
         val window = lines.subList(from, to + 1).joinToString("\n")
+        return rank(window, max)
+    }
 
+    /** Camel/snake identifiers within the 0-indexed line range [startLine0, endLine0] (inclusive), by frequency. */
+    fun identifiersInRange(text: CharSequence, startLine0: Int, endLine0: Int, max: Int = 50): List<String> {
+        val lines = text.toString().split("\n")
+        val from = startLine0.coerceAtLeast(0)
+        val to = endLine0.coerceAtMost(lines.size - 1)
+        if (from > to) return emptyList()
+        val window = lines.subList(from, to + 1).joinToString("\n")
+        return rank(window, max)
+    }
+
+    private fun rank(window: CharSequence, max: Int): List<String> {
         val counts = LinkedHashMap<String, Int>()
         for (match in IDENTIFIER.findAll(window)) {
             val token = match.value

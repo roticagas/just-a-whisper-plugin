@@ -107,8 +107,13 @@ object WhisperPopup {
         val modelManager = ModelManager(ModelCatalog.modelsDir(), ModelManager.httpDownloader())
         val voiceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val prompt = editor?.let {
-            val caretLine0 = it.caretModel.currentCaret.logicalPosition.line
-            PromptBuilder.prompt(PromptBuilder.identifiers(it.document.charsSequence, caretLine0))
+            val ids = if (target.endLine1 != null) {
+                PromptBuilder.identifiersInRange(it.document.charsSequence, target.line1!! - 1, target.endLine1 - 1)
+            } else {
+                val caretLine0 = it.caretModel.currentCaret.logicalPosition.line
+                PromptBuilder.identifiers(it.document.charsSequence, caretLine0)
+            }
+            PromptBuilder.prompt(ids)
         } ?: ""
 
         // Called off-EDT by the controller — every Swing mutation below must go through invokeLater.
