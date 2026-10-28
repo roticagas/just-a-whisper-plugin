@@ -32,6 +32,26 @@ class GitAwareAnchorResolverTest : BasePlatformTestCase() {
         ),
     )
 
+    private fun blockWhisper(
+        id: String = "w-1",
+        filePath: String = "A.kt",
+        baseCommit: String? = "base1",
+        originalLine: Int = 45,
+        baseLine: Int? = originalLine,
+        snapshot: String = "val x = 1",
+        endLine: Int = 47,
+        baseEndLine: Int? = endLine,
+        endSnapshot: String = "val y = 2",
+    ) = Whisper(
+        id = id, kind = WhisperKind.HUMAN, anchorType = AnchorType.BLOCK,
+        what = "note", timestamp = "2026-10-25T00:00:00Z", who = "roticagas", how = How.TYPED,
+        where = Where(
+            filePath = filePath, baseCommit = baseCommit, originalLine = originalLine,
+            baseLine = baseLine, lineContentSnapshot = snapshot,
+            endLine = endLine, baseEndLine = baseEndLine, endLineContentSnapshot = endSnapshot,
+        ),
+    )
+
     private fun resolver(source: FakeGitContentSource, currentText: Map<String, String?>): GitAwareAnchorResolver =
         GitAwareAnchorResolver(
             projectRoot = root,
@@ -287,5 +307,109 @@ class GitAwareAnchorResolverTest : BasePlatformTestCase() {
 
         val anchor = resolver(source, mapOf("A.kt" to headText)).resolve(whisper())
         assertEquals(ResolvedAnchor(80, AnchorStatus.SHIFTED), anchor)
+    }
+
+    // --- BLOCK anchors: both boundaries resolved through the same pipeline as a POINT ---
+
+    fun testBlockUnchangedWhenNothingChanged() = runBlocking {
+        val source = FakeGitContentSource(root)
+        source.setHead("head1")
+        val text = content(100, mapOf(45 to "val x = 1", 47 to "val y = 2"))
+        source.setContent("base1", "A.kt", text)
+        source.setContent("head1", "A.kt", text)
+        source.setDiff("base1", "head1", "A.kt", "")
+        source.setRenames("base1", "head1", emptyMap())
+
+        val anchor = resolver(source, mapOf("A.kt" to text)).resolve(blockWhisper(originalLine = 45, endLine = 47))
+        assertEquals(ResolvedAnchor(45, AnchorStatus.UNCHANGED, endLine = 47), anchor)
+    }
+
+    fun testBlockShiftedAfterCommitInsertingThreeLinesAbove() = runBlocking {
+        val source = FakeGitContentSource(root)
+        source.setHead("head1")
+        val baseText = content(100, mapOf(45 to "val x = 1", 47 to "val y = 2"))
+        source.setContent("base1", "A.kt", baseText)
+        val headText = content(103, mapOf(48 to "val x = 1", 50 to "val y = 2"))
+        source.setContent("head1", "A.kt", headText)
+        source.setDiff("base1", "head1", "A.kt", "@@ -1,0 +2,3 @@\n+x\n+y\n+z\n")
+        source.setRenames("base1", "head1", emptyMap())
+
+        val anchor = resolver(source, mapOf("A.kt" to headText)).resolve(blockWhisper(originalLine = 45, endLine = 47))
+        assertEquals(ResolvedAnchor(48, AnchorStatus.SHIFTED, endLine = 50), anchor)
+    }
+
+    fun testBlockDeletedWhenBothLinesRemoved() = runBlocking {
+        val source = FakeGitContentSource(root)
+        source.setHead("head1")
+        val baseText = content(100, mapOf(45 to "val x = 1", 46 to "val y = 2"))
+        source.setContent("base1", "A.kt", baseText)
+        val headText = content(98)
+        source.setContent("head1", "A.kt", headText)
+        source.setDiff("base1", "head1", "A.kt", "@@ -45,2 +44,0 @@\n-val x = 1\n-val y = 2\n")
+        source.setRenames("base1", "head1", emptyMap())
+
+        val anchor = resolver(source, mapOf("A.kt" to headText)).resolve(blockWhisper(originalLine = 45, endLine = 46))
+        assertEquals(ResolvedAnchor(null, AnchorStatus.DELETED, endLine = null), anchor)
+    }
+
+    fun testBlockDeletedWhenOnlyStartLineRemoved() = runBlocking {
+        // The end boundary still maps cleanly (47 -> 46), but the start boundary is gone: one
+        // missing boundary is enough to call the whole block DELETED.
+        val source = FakeGitContentSource(root)
+        source.setHead("head1")
+        val baseText = content(100, mapOf(45 to "val x = 1", 47 to "val y = 2"))
+        source.setContent("base1", "A.kt", baseText)
+        val headText = content(99, mapOf(46 to "val y = 2"))
+        source.setContent("head1", "A.kt", headText)
+        source.setDiff("base1", "head1", "A.kt", "@@ -45,1 +44,0 @@\n-val x = 1\n")
+        source.setRenames("base1", "head1", emptyMap())
+
+        val anchor = resolver(source, mapOf("A.kt" to headText)).resolve(blockWhisper(originalLine = 45, endLine = 47))
+        assertEquals(ResolvedAnchor(null, AnchorStatus.DELETED, endLine = null), anchor)
+    }
+
+    fun testBlockUncommittedEditsInsideTheBlockShiftOnlyTheEnd() = runBlocking {
+        // HEAD == base; two lines inserted in the working copy between the block's boundaries,
+        // so the start stays put and only the end moves (47 -> 49) via the HEAD->working diff.
+        val source = FakeGitContentSource(root)
+        source.setHead("base1")
+        val baseText = content(100, mapOf(45 to "val x = 1", 47 to "val y = 2"))
+        source.setContent("base1", "A.kt", baseText)
+        source.setDiff("base1", "base1", "A.kt", "")
+        source.setRenames("base1", "base1", emptyMap())
+        val workingLines = baseText.trimEnd('\n').split("\n").toMutableList()
+        workingLines.add(45, "inserted-b")
+        workingLines.add(45, "inserted-a")
+        val workingText = workingLines.joinToString("\n") + "\n"
+
+        val anchor = resolver(source, mapOf("A.kt" to workingText)).resolve(blockWhisper(originalLine = 45, endLine = 47))
+        assertEquals(ResolvedAnchor(45, AnchorStatus.SHIFTED, endLine = 49), anchor)
+    }
+
+    fun testBlockLivePreemptsGitWhenTracked() = runBlocking {
+        val source = FakeGitContentSource(root)
+        val resolver = GitAwareAnchorResolver(
+            projectRoot = root, git = source, cache = HunkCache(source), differ = ComparisonManagerLineDiffer,
+            live = { null }, liveBlock = { LiveBlock.At(10, 12) }, currentText = { null },
+        )
+        val anchor = resolver.resolve(blockWhisper(originalLine = 45, endLine = 47))
+        assertEquals(ResolvedAnchor(10, AnchorStatus.SHIFTED, endLine = 12), anchor)
+    }
+
+    fun testBlockLiveGoneFallsThroughToGit() = runBlocking {
+        val source = FakeGitContentSource(root)
+        source.setHead("head1")
+        val text = content(100, mapOf(45 to "val x = 1", 47 to "val y = 2"))
+        source.setContent("base1", "A.kt", text)
+        source.setContent("head1", "A.kt", text)
+        source.setDiff("base1", "head1", "A.kt", "")
+        source.setRenames("base1", "head1", emptyMap())
+
+        val goneResolver = GitAwareAnchorResolver(
+            projectRoot = root, git = source, cache = HunkCache(source), differ = ComparisonManagerLineDiffer,
+            live = { null }, liveBlock = { LiveBlock.Gone }, currentText = { text },
+        )
+        val anchor = goneResolver.resolve(blockWhisper(originalLine = 45, endLine = 47))
+        assertEquals(ResolvedAnchor(45, AnchorStatus.UNCHANGED, endLine = 47), anchor)
     }
 }

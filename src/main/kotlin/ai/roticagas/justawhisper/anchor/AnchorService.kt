@@ -59,6 +59,7 @@ class AnchorService(
         differ = ComparisonManagerLineDiffer,
         live = { id -> liveRegistry.currentLine(id) },
         currentText = currentTextFor(project),
+        liveBlock = { id -> liveRegistry.currentBlock(id) },
     )
 
     private val _anchors = MutableStateFlow<Map<String, ResolvedAnchor>>(emptyMap())

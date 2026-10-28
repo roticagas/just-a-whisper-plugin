@@ -6,6 +6,7 @@ import ai.roticagas.justawhisper.git.HunkKey
 import ai.roticagas.justawhisper.git.LineMapping
 import ai.roticagas.justawhisper.model.AnchorType
 import ai.roticagas.justawhisper.model.Whisper
+import ai.roticagas.justawhisper.model.Where
 import java.nio.file.Path
 
 /**
@@ -13,6 +14,7 @@ import java.nio.file.Path
  * live in-memory tracking first, then base→HEAD via the project's committed history, then
  * HEAD→working-copy via a live line diff — falling back to the snapshot-fuzzy match ([SnapshotMatcher])
  * whenever any of that information is unavailable. The first rule that applies wins.
+ * A block whisper runs the same rules once per boundary line (start and end).
  */
 class GitAwareAnchorResolver(
     private val projectRoot: Path,
@@ -21,13 +23,53 @@ class GitAwareAnchorResolver(
     private val differ: LineDiffer,
     private val live: (String) -> LiveLine?,
     private val currentText: (Path) -> String?,
+    private val liveBlock: (String) -> LiveBlock? = { null },
 ) : AnchorResolver {
     override suspend fun resolve(w: Whisper): ResolvedAnchor? {
-        if (w.anchorType != AnchorType.POINT) return null
         val where = w.where ?: return null
+        return when (w.anchorType) {
+            AnchorType.POINT -> {
+                val line = resolveLine(where, where.originalLine, where.baseLine, where.lineContentSnapshot, live(w.id))
+                    ?: return ResolvedAnchor(null, AnchorStatus.DELETED)
+                ResolvedAnchor(line, statusFor(line, where.originalLine))
+            }
+            AnchorType.BLOCK -> {
+                // WhisperValidator guarantees both for a BLOCK; a malformed one is unresolvable,
+                // exactly like a whisper with no `where` at all.
+                val originalEnd = where.endLine ?: return null
+                val endSnapshot = where.endLineContentSnapshot ?: return null
+                val liveBlock = liveBlock(w.id)
+                fun liveBoundary(line1: (LiveBlock.At) -> Int): LiveLine? = when (liveBlock) {
+                    is LiveBlock.At -> LiveLine.At(line1(liveBlock))
+                    LiveBlock.Gone -> LiveLine.Gone
+                    null -> null
+                }
+                val start = resolveLine(where, where.originalLine, where.baseLine, where.lineContentSnapshot, liveBoundary { it.startLine1 })
+                val end = resolveLine(where, originalEnd, where.baseEndLine, endSnapshot, liveBoundary { it.endLine1 })
+                // Either boundary gone means the block as a whole no longer exists.
+                if (start == null || end == null) return ResolvedAnchor(null, AnchorStatus.DELETED, endLine = null)
+                val status = if (start == where.originalLine && end == originalEnd) AnchorStatus.UNCHANGED else AnchorStatus.SHIFTED
+                ResolvedAnchor(start, status, endLine = end)
+            }
+            AnchorType.FLOATING -> null
+        }
+    }
 
-        when (val liveLine = live(w.id)) {
-            is LiveLine.At -> return ResolvedAnchor(liveLine.line1, statusFor(liveLine.line1, where.originalLine))
+    /**
+     * Where one tracked line of [where]'s file — originally [originalLine], [storedBaseLine] in
+     * the base commit, with content [snapshot] — is now; null means DELETED. A POINT has one such
+     * line, a BLOCK two (its start and end boundaries), each resolved independently through the
+     * same rules.
+     */
+    private suspend fun resolveLine(
+        where: Where,
+        originalLine: Int,
+        storedBaseLine: Int?,
+        snapshot: String,
+        liveLine: LiveLine?,
+    ): Int? {
+        when (liveLine) {
+            is LiveLine.At -> return liveLine.line1
             // A collapsed/invalid RangeMarker means its line was deleted at some point, but it
             // stays collapsed forever after — including across an undo that brings the line
             // straight back. Fall through to the git/snapshot rules instead of concluding
@@ -38,11 +80,9 @@ class GitAwareAnchorResolver(
 
         val file = projectRoot.resolve(where.filePath)
 
-        fun snapshotFallback(): ResolvedAnchor {
-            val text = currentText(file) ?: return ResolvedAnchor(null, AnchorStatus.DELETED)
-            val found = SnapshotMatcher.find(text.lines(), where.lineContentSnapshot, where.originalLine)
-                ?: return ResolvedAnchor(null, AnchorStatus.DELETED)
-            return ResolvedAnchor(found, statusFor(found, where.originalLine))
+        fun snapshotFallback(): Int? {
+            val text = currentText(file) ?: return null
+            return SnapshotMatcher.find(text.lines(), snapshot, originalLine)
         }
 
         val repo = git.repoRootFor(file) ?: return snapshotFallback()
@@ -61,10 +101,10 @@ class GitAwareAnchorResolver(
         val baseLines = git.fileAt(repo, baseCommit, rel)?.lines() ?: return snapshotFallback()
         fun matchesSnapshotAt(lines: List<String>, line1: Int): Boolean {
             val content = lines.getOrNull(line1 - 1) ?: return false
-            return SnapshotMatcher.normalize(content) == SnapshotMatcher.normalize(where.lineContentSnapshot)
+            return SnapshotMatcher.normalize(content) == SnapshotMatcher.normalize(snapshot)
         }
-        val baseLine = where.baseLine?.takeIf { matchesSnapshotAt(baseLines, it) }
-            ?: where.originalLine.takeIf { matchesSnapshotAt(baseLines, it) }
+        val baseLine = storedBaseLine?.takeIf { matchesSnapshotAt(baseLines, it) }
+            ?: originalLine.takeIf { matchesSnapshotAt(baseLines, it) }
             ?: return snapshotFallback()
 
         val renames = cache.renames(repo, baseCommit, head)
@@ -75,24 +115,20 @@ class GitAwareAnchorResolver(
             is LineMapping.Mapped -> mapping.line1
             is LineMapping.InChangedHunk -> {
                 val headText = git.fileAt(repo, head, headPath) ?: return snapshotFallback()
-                locateInHunkOrWholeFile(headText.lines(), where.lineContentSnapshot, zeroBased(mapping.newRange), baseLine)
-                    ?: return ResolvedAnchor(null, AnchorStatus.DELETED)
+                locateInHunkOrWholeFile(headText.lines(), snapshot, zeroBased(mapping.newRange), baseLine)
+                    ?: return null
             }
         }
 
         val headText = git.fileAt(repo, head, headPath) ?: return snapshotFallback()
         val workingFile = repo.resolve(headPath)
-        val workingText = currentText(workingFile) ?: return ResolvedAnchor(null, AnchorStatus.DELETED)
+        val workingText = currentText(workingFile) ?: return null
 
-        val finalLine = when (val mapping = differ.table(headText, workingText).map(headLine)) {
+        return when (val mapping = differ.table(headText, workingText).map(headLine)) {
             is LineMapping.Mapped -> mapping.line1
-            is LineMapping.InChangedHunk -> {
-                locateInHunkOrWholeFile(workingText.lines(), where.lineContentSnapshot, zeroBased(mapping.newRange), headLine)
-                    ?: return ResolvedAnchor(null, AnchorStatus.DELETED)
-            }
+            is LineMapping.InChangedHunk ->
+                locateInHunkOrWholeFile(workingText.lines(), snapshot, zeroBased(mapping.newRange), headLine)
         }
-
-        return ResolvedAnchor(finalLine, statusFor(finalLine, where.originalLine))
     }
 
     private fun statusFor(line: Int, originalLine: Int): AnchorStatus =
