@@ -9,7 +9,7 @@
     "v": { "const": 1 },
     "id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
     "kind": { "enum": ["human", "system", "machine"] },
-    "anchorType": { "enum": ["point", "floating"] },
+    "anchorType": { "enum": ["point", "floating", "block"] },
     "what": { "type": "string", "minLength": 1 },
     "when": { "type": "string", "format": "date-time" },
     "where": {
@@ -20,7 +20,10 @@
         "baseCommit": { "type": ["string", "null"] },
         "originalLine": { "type": "integer", "minimum": 1 },
         "baseLine": { "type": ["integer", "null"], "minimum": 1 },
-        "lineContentSnapshot": { "type": "string" }
+        "lineContentSnapshot": { "type": "string" },
+        "endLine": { "type": ["integer", "null"], "minimum": 1 },
+        "baseEndLine": { "type": ["integer", "null"], "minimum": 1 },
+        "endLineContentSnapshot": { "type": ["string", "null"] }
       }
     },
     "who": { "type": "string", "minLength": 1 },
@@ -34,7 +37,15 @@
       }
     }
   },
-  "if": { "properties": { "anchorType": { "const": "point" } } },
-  "then": { "required": ["where"] },
-  "else": { "not": { "required": ["where"] } }
+  "allOf": [
+    {
+      "if": { "properties": { "anchorType": { "enum": ["point", "block"] } } },
+      "then": { "required": ["where"] },
+      "else": { "not": { "required": ["where"] } }
+    },
+    {
+      "if": { "properties": { "anchorType": { "const": "block" } } },
+      "then": { "properties": { "where": { "required": ["endLine", "endLineContentSnapshot"] } } }
+    }
+  ]
 }

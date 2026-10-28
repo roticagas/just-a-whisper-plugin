@@ -1,5 +1,6 @@
 package ai.roticagas.justawhisper.storage
 
+import ai.roticagas.justawhisper.model.AnchorType
 import ai.roticagas.justawhisper.model.WhisperKind
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.networknt.schema.JsonSchemaFactory
@@ -49,6 +50,17 @@ class SchemaFixturesTest {
         val expected = File("schema/fixtures/v1-unknown-keys.expected.jsonl").readText()
 
         assertEquals(expected, WhisperJsonl.encode(WhisperJsonl.decode(text)))
+    }
+
+    @Test
+    fun `v1-block gives 2 whispers, one BLOCK with endLine, round-trips`() {
+        val text = File("schema/fixtures/v1-block.jsonl").readText()
+        val doc = WhisperJsonl.decode(text)
+        assertEquals(2, doc.whispers.size)
+        assertEquals(AnchorType.BLOCK, doc.whispers[1].anchorType)
+        assertTrue((doc.whispers[1].where?.endLine ?: 0) > (doc.whispers[1].where?.originalLine ?: 0))
+        assertEquals(text, WhisperJsonl.encode(doc))
+        text.lines().filter { it.isNotBlank() }.forEach { validateAgainstSchema(it) }
     }
 
     @Test

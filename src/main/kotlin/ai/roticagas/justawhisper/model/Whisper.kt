@@ -16,6 +16,7 @@ enum class WhisperKind {
 enum class AnchorType {
     @SerialName("point") POINT,
     @SerialName("floating") FLOATING,
+    @SerialName("block") BLOCK,
 }
 
 @Serializable
@@ -33,6 +34,9 @@ data class Where(
     val originalLine: Int,
     val baseLine: Int? = null,
     val lineContentSnapshot: String,
+    val endLine: Int? = null,
+    val baseEndLine: Int? = null,
+    val endLineContentSnapshot: String? = null,
 )
 
 @Serializable

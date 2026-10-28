@@ -33,6 +33,15 @@ object WhisperValidator {
                 (where.baseLine == null || where.baseLine >= 1) &&
                 isValidRelativeFilePath(where.filePath)
         }
+        AnchorType.BLOCK -> {
+            val where = w.where ?: return false
+            where.originalLine >= 1 &&
+                where.endLine != null && where.endLine >= where.originalLine &&
+                (where.baseLine == null || where.baseLine >= 1) &&
+                (where.baseEndLine == null || where.baseEndLine >= 1) &&
+                where.endLineContentSnapshot != null &&
+                isValidRelativeFilePath(where.filePath)
+        }
         AnchorType.FLOATING -> w.where == null
     }
 
