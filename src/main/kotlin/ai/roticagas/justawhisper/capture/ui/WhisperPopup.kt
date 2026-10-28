@@ -102,9 +102,8 @@ object WhisperPopup {
 
         // Record-button voice capture: its own PushToWhisperController instance (same class the
         // global push-to-talk shortcut uses), scoped to this popup's lifetime. Same identifier
-        // prompt as the global shortcut (PushToWhisperAction) — without it, whisper.cpp forced
-        // into Thai tends to transliterate English code identifiers into Thai script instead of
-        // keeping them in Latin.
+        // identifier prompt — without it, whisper.cpp forced into Thai tends to transliterate
+        // English code identifiers into Thai script instead of keeping them in Latin.
         val modelManager = ModelManager(ModelCatalog.modelsDir(), ModelManager.httpDownloader())
         val voiceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val prompt = editor?.let {
@@ -112,8 +111,7 @@ object WhisperPopup {
             PromptBuilder.prompt(PromptBuilder.identifiers(it.document.charsSequence, caretLine0))
         } ?: ""
 
-        // Called off-EDT by the controller (mirrors PushToWhisperAction.handleResult) — every
-        // Swing mutation below must go through invokeLater.
+        // Called off-EDT by the controller — every Swing mutation below must go through invokeLater.
         fun handleVoiceOutcome(outcome: PttOutcome) {
             when (outcome) {
                 is PttOutcome.Text -> ApplicationManager.getApplication().invokeLater {
@@ -128,7 +126,7 @@ object WhisperPopup {
                         .createNotification("Didn't catch that", NotificationType.INFORMATION)
                         .notify(project)
                 }
-                is PttOutcome.TooShort, is PttOutcome.Cancelled -> Unit // silent, matches PushToWhisperAction's D21 behavior
+                is PttOutcome.TooShort, is PttOutcome.Cancelled -> Unit // silent: a too-short or cancelled press shows nothing
                 is PttOutcome.Failed -> ApplicationManager.getApplication().invokeLater {
                     NotificationGroupManager.getInstance()
                         .getNotificationGroup("Just A Whisper")
