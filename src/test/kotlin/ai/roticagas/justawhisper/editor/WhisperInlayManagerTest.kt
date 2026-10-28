@@ -73,6 +73,9 @@ class WhisperInlayManagerTest : BasePlatformTestCase() {
         editor.inlayModel.getBlockElementsInRange(0, editor.document.textLength)
             .filter { it.getUserData(WhisperInlayManager.WHISPER_INLAY_KEY) == true }
 
+    private fun ourGutterIcons(editor: com.intellij.openapi.editor.Editor): List<com.intellij.openapi.editor.markup.RangeHighlighter> =
+        editor.markupModel.allHighlighters.filter { it.gutterIconRenderer != null }
+
     fun testPointWhisperShowsInlayAtLine() = runBlocking {
         myFixture.configureByText("A.kt", "line1\nline2\nline3\n")
         val store = newStore()
@@ -195,5 +198,29 @@ class WhisperInlayManagerTest : BasePlatformTestCase() {
         mgr.refresh(myFixture.editor)
 
         assertEquals(1, ourBlockInlays(myFixture.editor).size)
+    }
+
+    fun testPointWhisperGetsGutterIcon() = runBlocking {
+        myFixture.configureByText("A.kt", "line1\nline2\nline3\n")
+        val store = newStore()
+        store.add(pointWhisper("w-1", line = 2))
+
+        manager(store, mapOf("w-1" to ResolvedAnchor(2, AnchorStatus.UNCHANGED))).refresh(myFixture.editor)
+
+        val icons = ourGutterIcons(myFixture.editor)
+        assertEquals(1, icons.size)
+        assertEquals(1, icons.single().document.getLineNumber(icons.single().startOffset)) // line2 is index 1
+    }
+
+    fun testBlockWhisperGetsGutterIconOnFirstLine() = runBlocking {
+        myFixture.configureByText("A.kt", "line1\nline2\nline3\nline4\n")
+        val store = newStore()
+        store.add(blockWhisper("w-1", startLine = 2, endLine = 3))
+
+        manager(store, mapOf("w-1" to ResolvedAnchor(2, AnchorStatus.UNCHANGED, endLine = 3))).refresh(myFixture.editor)
+
+        val icons = ourGutterIcons(myFixture.editor)
+        assertEquals(1, icons.size)
+        assertEquals(1, icons.single().document.getLineNumber(icons.single().startOffset))
     }
 }

@@ -8,7 +8,10 @@ import ai.roticagas.justawhisper.model.WhisperKind
 import ai.roticagas.justawhisper.storage.WhisperStore
 import ai.roticagas.justawhisper.text.MarkdownText
 import ai.roticagas.justawhisper.ui.TimelineViewModel
+import com.intellij.icons.AllIcons
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.actionSystem.AnAction
+import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
@@ -23,6 +26,8 @@ import com.intellij.openapi.editor.event.EditorFactoryListener
 import com.intellij.openapi.editor.event.EditorMouseEvent
 import com.intellij.openapi.editor.event.EditorMouseListener
 import com.intellij.openapi.editor.event.EditorMouseMotionListener
+import com.intellij.openapi.editor.markup.GutterIconRenderer
+import com.intellij.openapi.editor.markup.HighlighterLayer
 import com.intellij.openapi.editor.markup.TextAttributes
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.project.Project
@@ -42,6 +47,7 @@ import kotlinx.coroutines.launch
 import java.awt.Font
 import java.awt.Graphics
 import java.awt.Rectangle
+import javax.swing.Icon
 import javax.swing.JLabel
 
 @Service(Service.Level.PROJECT)
@@ -89,6 +95,9 @@ class WhisperInlayManager(
         editor.inlayModel.getBlockElementsInRange(0, editor.document.textLength)
             .filter { it.getUserData(WHISPER_INLAY_KEY) == true }
             .forEach { it.dispose() }
+        editor.markupModel.allHighlighters
+            .filter { it.getUserData(WHISPER_INLAY_KEY) == true }
+            .forEach { editor.markupModel.removeHighlighter(it) }
 
         val resolvedAnchors = anchors.value
         store.whispers.value
@@ -109,6 +118,10 @@ class WhisperInlayManager(
                 val renderer = WhisperGhostRenderer(whisper.id, "$prefix$truncated", plain)
                 val inlay = editor.inlayModel.addAfterLineEndElement(offset, false, renderer)
                 inlay?.putUserData(WHISPER_INLAY_KEY, true)
+
+                val highlighter = editor.markupModel.addLineHighlighter(line0, HighlighterLayer.ADDITIONAL_SYNTAX, null)
+                highlighter.gutterIconRenderer = WhisperGutterIconRenderer(project, whisper.id, plain)
+                highlighter.putUserData(WHISPER_INLAY_KEY, true)
             }
 
         store.whispers.value
@@ -129,6 +142,10 @@ class WhisperInlayManager(
                 val renderer = WhisperGhostRenderer(whisper.id, "$prefix$truncated", plain)
                 val inlay = editor.inlayModel.addBlockElement(offset, false, true, 0, renderer)
                 inlay?.putUserData(WHISPER_INLAY_KEY, true)
+
+                val highlighter = editor.markupModel.addLineHighlighter(line0, HighlighterLayer.ADDITIONAL_SYNTAX, null)
+                highlighter.gutterIconRenderer = WhisperGutterIconRenderer(project, whisper.id, plain)
+                highlighter.putUserData(WHISPER_INLAY_KEY, true)
             }
     }
 
@@ -225,9 +242,7 @@ private class GhostTextMouseAdapter(private val project: Project) : EditorMouseL
 
     override fun mouseClicked(event: EditorMouseEvent) {
         val renderer = ghostRendererAt(event) ?: return
-        ToolWindowManager.getInstance(project).getToolWindow("Just A Whisper")?.show {
-            project.service<TimelineViewModel>().reveal(renderer.whisperId)
-        }
+        revealWhisperInToolWindow(project, renderer.whisperId)
     }
 
     private fun ghostRendererAt(event: EditorMouseEvent): WhisperGhostRenderer? {
@@ -235,4 +250,38 @@ private class GhostTextMouseAdapter(private val project: Project) : EditorMouseL
         if (inlay.getUserData(WhisperInlayManager.WHISPER_INLAY_KEY) != true) return null
         return inlay.renderer as? WhisperGhostRenderer
     }
+}
+
+/** Opens the tool window and reveals [whisperId]'s card — shared by ghost-text clicks and gutter-icon clicks. */
+private fun revealWhisperInToolWindow(project: Project, whisperId: String) {
+    ToolWindowManager.getInstance(project).getToolWindow("Just A Whisper")?.show {
+        project.service<TimelineViewModel>().reveal(whisperId)
+    }
+}
+
+/**
+ * Gutter-margin icon for a [POINT][AnchorType.POINT]/[BLOCK][AnchorType.BLOCK] whisper's line.
+ * Independent of inlay mouse events (unlike [GhostTextMouseAdapter]) — IntelliJ's
+ * RangeHighlighter/markupModel gutter-icon mechanism surfaces hover tooltips and clicks on its
+ * own, regardless of whether the mouse-adapter's inlay-hover path reaches block elements.
+ */
+private class WhisperGutterIconRenderer(
+    private val project: Project,
+    private val whisperId: String,
+    private val fullText: String,
+) : GutterIconRenderer() {
+    override fun getIcon(): Icon = AllIcons.General.BalloonInformation
+
+    override fun getTooltipText(): String = fullText
+
+    override fun getClickAction(): AnAction = object : AnAction() {
+        override fun actionPerformed(e: AnActionEvent) {
+            revealWhisperInToolWindow(project, whisperId)
+        }
+    }
+
+    override fun equals(other: Any?): Boolean =
+        other is WhisperGutterIconRenderer && other.whisperId == whisperId
+
+    override fun hashCode(): Int = whisperId.hashCode()
 }
