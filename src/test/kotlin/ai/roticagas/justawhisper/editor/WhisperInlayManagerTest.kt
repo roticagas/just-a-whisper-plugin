@@ -223,4 +223,24 @@ class WhisperInlayManagerTest : BasePlatformTestCase() {
         assertEquals(1, icons.size)
         assertEquals(1, icons.single().document.getLineNumber(icons.single().startOffset))
     }
+
+    fun testRepeatedRefreshDoesNotDuplicateGutterIcon() = runBlocking {
+        myFixture.configureByText("A.kt", "line1\nline2\nline3\nline4\n")
+        val store = newStore()
+        store.add(pointWhisper("w-1", line = 1))
+        store.add(blockWhisper("w-2", startLine = 2, endLine = 3))
+        val mgr = manager(
+            store,
+            mapOf(
+                "w-1" to ResolvedAnchor(1, AnchorStatus.UNCHANGED),
+                "w-2" to ResolvedAnchor(2, AnchorStatus.UNCHANGED, endLine = 3),
+            ),
+        )
+        mgr.refresh(myFixture.editor)
+        assertEquals(2, ourGutterIcons(myFixture.editor).size)
+
+        mgr.refresh(myFixture.editor)
+
+        assertEquals(2, ourGutterIcons(myFixture.editor).size)
+    }
 }
