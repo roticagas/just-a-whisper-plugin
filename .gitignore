@@ -6,3 +6,4 @@ build/
 out/
 ts/*/node_modules/
 ts/*/dist/
+.superpowers/sdd/
