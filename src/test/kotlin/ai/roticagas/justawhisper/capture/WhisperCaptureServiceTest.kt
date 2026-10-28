@@ -1,5 +1,6 @@
 package ai.roticagas.justawhisper.capture
 
+import ai.roticagas.justawhisper.anchor.FakeGitContentSource
 import ai.roticagas.justawhisper.anchor.LiveAnchorRegistry
 import ai.roticagas.justawhisper.anchor.LiveBlock
 import ai.roticagas.justawhisper.anchor.LiveLine
@@ -17,12 +18,15 @@ import ai.roticagas.justawhisper.storage.WhisperStore
 import com.intellij.openapi.components.service
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertThrows
 import java.awt.image.BufferedImage
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.Path
 import java.time.Instant
 
 class WhisperCaptureServiceTest : BasePlatformTestCase() {
@@ -42,6 +46,90 @@ class WhisperCaptureServiceTest : BasePlatformTestCase() {
             project, cs, store, project.service(), WhoProvider.getInstance(project), attachmentStore,
             BreadcrumbLog.getInstance(project),
         )
+    }
+
+    /** A capture service whose git is [git] and whose async work runs on [cs], so a test can wait for it. */
+    private fun serviceWithGit(store: WhisperStore, cs: CoroutineScope, git: FakeGitContentSource): WhisperCaptureService =
+        WhisperCaptureService(
+            project, cs, store, project.service(), WhoProvider.getInstance(project), null,
+            BreadcrumbLog.getInstance(project), git,
+        )
+
+    private suspend fun CoroutineScope.awaitChildren() = coroutineContext[Job]!!.children.toList().joinAll()
+
+    /** HEAD has "a".."e"; the working copy has one uncommitted line inserted above them. */
+    private fun gitWithHeadAndInsertedLine(): Pair<FakeGitContentSource, String> {
+        val git = FakeGitContentSource(Path.of(project.basePath!!))
+        git.setHead("head1")
+        git.setContent("head1", "Base.kt", "a\nb\nc\nd\ne\n")
+        return git to "inserted\na\nb\nc\nd\ne\n"
+    }
+
+    fun testBlockCaptureComputesBaseLineAndBaseEndLineFromHead() = runBlocking {
+        val (git, working) = gitWithHeadAndInsertedLine()
+        myFixture.configureByText("Base.kt", working)
+        val where = Where(
+            filePath = "Base.kt",
+            originalLine = 3,
+            lineContentSnapshot = "b",
+            endLine = 5,
+            endLineContentSnapshot = "d",
+        )
+        val target = CaptureTarget(where = where, document = myFixture.editor.document, line1 = 3, endLine1 = 5)
+        val (store, _) = newStoreAndPaths()
+        val cs = CoroutineScope(SupervisorJob())
+
+        val whisper = serviceWithGit(store, cs, git).captureHuman(target, "block note", How.TYPED)
+        cs.awaitChildren()
+
+        val stored = store.get(whisper.id)!!.where!!
+        assertEquals("head1", stored.baseCommit)
+        assertEquals(2, stored.baseLine)
+        assertEquals(4, stored.baseEndLine)
+    }
+
+    fun testBlockCaptureWithUnmappableEndPinsNeitherBoundary() = runBlocking {
+        val git = FakeGitContentSource(Path.of(project.basePath!!))
+        git.setHead("head1")
+        git.setContent("head1", "Base.kt", "a\nb\nc\nd\ne\n")
+        // The end line ("d") was edited and not committed, so it falls inside a changed hunk.
+        myFixture.configureByText("Base.kt", "a\nb\nc\nd changed\ne\n")
+        val where = Where(
+            filePath = "Base.kt",
+            originalLine = 2,
+            lineContentSnapshot = "b",
+            endLine = 4,
+            endLineContentSnapshot = "d changed",
+        )
+        val target = CaptureTarget(where = where, document = myFixture.editor.document, line1 = 2, endLine1 = 4)
+        val (store, _) = newStoreAndPaths()
+        val cs = CoroutineScope(SupervisorJob())
+
+        val whisper = serviceWithGit(store, cs, git).captureHuman(target, "block note", How.TYPED)
+        cs.awaitChildren()
+
+        val stored = store.get(whisper.id)!!.where!!
+        assertNull(stored.baseCommit)
+        assertNull(stored.baseLine)
+        assertNull(stored.baseEndLine)
+    }
+
+    fun testPointCaptureComputesBaseLineAndLeavesBaseEndLineNull() = runBlocking {
+        val (git, working) = gitWithHeadAndInsertedLine()
+        myFixture.configureByText("Base.kt", working)
+        val where = Where(filePath = "Base.kt", originalLine = 3, lineContentSnapshot = "b")
+        val target = CaptureTarget(where = where, document = myFixture.editor.document, line1 = 3)
+        val (store, _) = newStoreAndPaths()
+        val cs = CoroutineScope(SupervisorJob())
+
+        val whisper = serviceWithGit(store, cs, git).captureHuman(target, "point note", How.TYPED)
+        cs.awaitChildren()
+
+        val stored = store.get(whisper.id)!!.where!!
+        assertEquals("head1", stored.baseCommit)
+        assertEquals(2, stored.baseLine)
+        assertNull(stored.endLine)
+        assertNull(stored.baseEndLine)
     }
 
     fun testPointCaptureStoresHumanTypedTrimmedWhoAndLiveAnchor() = runBlocking {

@@ -424,4 +424,25 @@ class GitAwareAnchorResolverTest : BasePlatformTestCase() {
         val anchor = goneResolver.resolve(blockWhisper(originalLine = 45, endLine = 47))
         assertEquals(ResolvedAnchor(45, AnchorStatus.UNCHANGED, endLine = 47), anchor)
     }
+
+    fun testBlockEndResolvesThroughStoredBaseEndLineNotEndLine() = runBlocking {
+        // Captured on an uncommitted state (one extra line above the block, since reverted), so
+        // the working-copy lines (45..47) differ from the base lines (44..46). The base has a
+        // second "}" right at line 47: if the resolver ignored baseEndLine and fell back to
+        // endLine, base line 47 would match the snapshot too and the end would wrongly land on 47.
+        val source = FakeGitContentSource(root)
+        source.setHead("head1")
+        val text = content(100, mapOf(44 to "fun f() {", 46 to "}", 47 to "}"))
+        source.setContent("base1", "A.kt", text)
+        source.setContent("head1", "A.kt", text)
+        source.setDiff("base1", "head1", "A.kt", "")
+        source.setRenames("base1", "head1", emptyMap())
+        val w = blockWhisper(
+            originalLine = 45, baseLine = 44, snapshot = "fun f() {",
+            endLine = 47, baseEndLine = 46, endSnapshot = "}",
+        )
+
+        val anchor = resolver(source, mapOf("A.kt" to text)).resolve(w)
+        assertEquals(ResolvedAnchor(44, AnchorStatus.SHIFTED, endLine = 46), anchor)
+    }
 }

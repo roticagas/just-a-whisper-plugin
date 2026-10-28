@@ -93,6 +93,7 @@ class WhisperCaptureService(
         }
         if (target.anchorType == AnchorType.BLOCK && target.document != null && target.line1 != null && target.endLine1 != null) {
             anchors.trackBlock(whisper.id, target.document, target.line1, target.endLine1)
+            computeBaseLineAsync(whisper.id, target.where!!, target.document.text)
         }
         return whisper
     }
@@ -103,6 +104,10 @@ class WhisperCaptureService(
      * snapshot-fuzzy match. `captureText` is read on the caller's thread (the document is only
      * safe to read there); everything after it — talking to git, updating the store — runs off
      * the EDT.
+     *
+     * A BLOCK also pins its end boundary (`baseEndLine`, from `where.endLine`). Both boundaries are
+     * written together or not at all, so a block is never left half-pinned (ReAnchorer would then
+     * have to repair it). A POINT has no `endLine`, so it pins exactly `baseLine` as before.
      */
     private fun computeBaseLineAsync(id: String, where: Where, captureText: String) {
         val basePath = project.basePath ?: return
@@ -115,7 +120,15 @@ class WhisperCaptureService(
             val head = git.head(repo) ?: return@launch
             val baseText = git.fileAt(repo, head, rel) ?: return@launch
             val baseLine = BaseLineComputer.compute(baseText, captureText, where.originalLine, differ) ?: return@launch
-            store.update(id) { w -> w.copy(where = w.where?.copy(baseCommit = head, baseLine = baseLine)) }
+            val endLine = where.endLine
+            if (endLine == null) {
+                store.update(id) { w -> w.copy(where = w.where?.copy(baseCommit = head, baseLine = baseLine)) }
+            } else {
+                val baseEndLine = BaseLineComputer.compute(baseText, captureText, endLine, differ) ?: return@launch
+                store.update(id) { w ->
+                    w.copy(where = w.where?.copy(baseCommit = head, baseLine = baseLine, baseEndLine = baseEndLine))
+                }
+            }
         }
     }
 

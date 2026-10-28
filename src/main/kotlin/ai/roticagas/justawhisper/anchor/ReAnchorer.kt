@@ -1,6 +1,7 @@
 package ai.roticagas.justawhisper.anchor
 
 import ai.roticagas.justawhisper.git.GitContentSource
+import ai.roticagas.justawhisper.model.AnchorType
 import ai.roticagas.justawhisper.storage.WhisperStore
 import java.nio.file.Path
 
@@ -9,6 +10,11 @@ import java.nio.file.Path
  * fallback get a chance to pick up a real `baseCommit`/`baseLine` once the new HEAD's content at
  * their resolved line matches their snapshot — closing the gap for whispers captured before any
  * commit existed, or whose old base became unreadable (gc, shallow fetch).
+ *
+ * A BLOCK whisper has two tracked boundaries, so it is pinned all-or-nothing: `baseLine` and
+ * `baseEndLine` are written together, and only when both boundaries verify against the working
+ * copy and map onto the new HEAD. A half-pinned block (start pinned, end not) would otherwise be
+ * skipped by every later HEAD change and leave its end permanently on the snapshot fallback.
  */
 class ReAnchorer(
     private val projectRoot: Path,
@@ -35,7 +41,9 @@ class ReAnchorer(
             val rel = repoRelative(repoRoot, file) ?: continue
 
             val baseUnreadable = where.baseCommit?.let { git.fileAt(repoRoot, it, rel) == null } ?: true
-            if (where.baseLine != null && !baseUnreadable) continue
+            val isBlock = whisper.anchorType == AnchorType.BLOCK
+            val pinned = if (isBlock) where.baseLine != null && where.baseEndLine != null else where.baseLine != null
+            if (pinned && !baseUnreadable) continue
 
             // `line` is GitAwareAnchorResolver's already-resolved WORKING-COPY line, so the
             // snapshot must be checked against the working copy, not against HEAD content
@@ -43,15 +51,37 @@ class ReAnchorer(
             // edits above `line` (Phase 5 review I9: a duplicate line in HEAD at that same index
             // could otherwise match by coincidence and persist a wrong baseLine).
             val workingText = currentText(file) ?: continue
-            val workingLineContent = workingText.lines().getOrNull(line - 1) ?: continue
-            if (SnapshotMatcher.normalize(workingLineContent) != SnapshotMatcher.normalize(where.lineContentSnapshot)) {
-                continue
+            val workingLines = workingText.lines()
+            if (!matchesSnapshot(workingLines, line, where.lineContentSnapshot)) continue
+
+            // A BLOCK's end boundary is verified the same way, against its own snapshot at the
+            // resolver's working-copy end line; if either boundary can't be verified the block
+            // waits for the next HEAD change rather than being half-pinned.
+            val endLine = if (isBlock) {
+                val end = anchor.endLine ?: continue
+                val endSnapshot = where.endLineContentSnapshot ?: continue
+                if (!matchesSnapshot(workingLines, end, endSnapshot)) continue
+                end
+            } else {
+                null
             }
 
             val headText = git.fileAt(repoRoot, newHead, rel) ?: continue
             val headLine = BaseLineComputer.compute(headText, workingText, line, differ) ?: continue
 
-            store.update(id) { w -> w.copy(where = w.where?.copy(baseCommit = newHead, baseLine = headLine)) }
+            if (endLine == null) {
+                store.update(id) { w -> w.copy(where = w.where?.copy(baseCommit = newHead, baseLine = headLine)) }
+            } else {
+                val headEndLine = BaseLineComputer.compute(headText, workingText, endLine, differ) ?: continue
+                store.update(id) { w ->
+                    w.copy(where = w.where?.copy(baseCommit = newHead, baseLine = headLine, baseEndLine = headEndLine))
+                }
+            }
         }
+    }
+
+    private fun matchesSnapshot(lines: List<String>, line1: Int, snapshot: String): Boolean {
+        val content = lines.getOrNull(line1 - 1) ?: return false
+        return SnapshotMatcher.normalize(content) == SnapshotMatcher.normalize(snapshot)
     }
 }
