@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { decode, encode, encodeLine, isValid, nextId } from "../src/index.js";
+import type { JsonlEntry } from "../src/index.js";
 
 // The real schema fixtures live at <repo>/intellij-plugin/schema/fixtures/ (shared with the
 // Kotlin side's SchemaFixturesTest), three levels up from this test file's own directory.
@@ -58,6 +59,20 @@ describe("v1-defaults.jsonl", () => {
     const doc = decode(text);
     expect(doc.entries.filter((e) => e.kind === "parsed")).toHaveLength(3);
     expect(encode(doc)).toBe(expected);
+  });
+});
+
+describe("v1-block.jsonl", () => {
+  it("gives 2 whispers, one block with endLine, round-trips byte-identically", () => {
+    const text = readFixture("v1-block.jsonl");
+    const doc = decode(text);
+    const parsed = doc.entries.filter((e) => e.kind === "parsed");
+
+    expect(parsed).toHaveLength(2);
+    const block = parsed[1] as JsonlEntry & { kind: "parsed" };
+    expect(block.whisper.anchorType).toBe("block");
+    expect(block.whisper.where?.endLine).toBeGreaterThan(block.whisper.where!.originalLine);
+    expect(encode(doc)).toBe(text);
   });
 });
 

@@ -64,7 +64,16 @@ const KEY_ORDER = [
   "attachments",
 ] as const satisfies readonly (keyof Whisper)[];
 
-const WHERE_KEY_ORDER = ["filePath", "baseCommit", "originalLine", "baseLine", "lineContentSnapshot"] as const;
+const WHERE_KEY_ORDER = [
+  "filePath",
+  "baseCommit",
+  "originalLine",
+  "baseLine",
+  "lineContentSnapshot",
+  "endLine",
+  "baseEndLine",
+  "endLineContentSnapshot",
+] as const;
 
 /** Writes keys in exactly the Kotlin data class declaration order, omitting undefined/null. */
 export function encodeLine(w: Whisper): string {

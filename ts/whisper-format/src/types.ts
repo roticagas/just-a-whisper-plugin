@@ -4,13 +4,16 @@ export interface Where {
   originalLine: number;
   baseLine?: number;
   lineContentSnapshot: string;
+  endLine?: number;
+  baseEndLine?: number;
+  endLineContentSnapshot?: string;
 }
 
 export interface Whisper {
   v: 1;
   id: string;
   kind: "human" | "system" | "machine";
-  anchorType: "point" | "floating";
+  anchorType: "point" | "floating" | "block";
   what: string;
   when: string;
   where?: Where;

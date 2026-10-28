@@ -5,7 +5,7 @@ import type { Whisper, Where } from "./types.js";
 const ID_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
 const ATTACHMENT_PATTERN = /^attachments\/[A-Za-z0-9._-]+\.(png|jpg|jpeg|gif|bmp)$/;
 const KINDS = new Set(["human", "system", "machine"]);
-const ANCHOR_TYPES = new Set(["point", "floating"]);
+const ANCHOR_TYPES = new Set(["point", "floating", "block"]);
 const HOWS = new Set(["typed", "voice", "find-usages", "find-text"]);
 const MAX_INT32 = 2147483647;
 
@@ -92,6 +92,19 @@ function isValidAnchor(w: Record<string, unknown>): boolean {
     if (!isAbsent(where.baseCommit) && typeof where.baseCommit !== "string") return false;
     return true;
   }
+  if (w.anchorType === "block") {
+    const where = w.where;
+    if (!isPlainObject(where)) return false;
+    if (!isValidRelativeFilePath(where.filePath)) return false;
+    if (!isValidInt32(where.originalLine, 1)) return false;
+    if (!isValidInt32(where.endLine, 1)) return false;
+    if ((where.endLine as number) < (where.originalLine as number)) return false;
+    if (!isAbsent(where.baseLine) && !isValidInt32(where.baseLine, 1)) return false;
+    if (!isAbsent(where.baseEndLine) && !isValidInt32(where.baseEndLine, 1)) return false;
+    if (typeof where.lineContentSnapshot !== "string") return false;
+    if (typeof where.endLineContentSnapshot !== "string") return false;
+    return true;
+  }
   // floating
   return isAbsent(w.where);
 }
@@ -159,5 +172,8 @@ function normalizeWhere(where: Record<string, unknown>): Where {
     originalLine: where.originalLine as number,
     ...(isAbsent(where.baseLine) ? {} : { baseLine: where.baseLine as number }),
     lineContentSnapshot: where.lineContentSnapshot as string,
+    ...(isAbsent(where.endLine) ? {} : { endLine: where.endLine as number }),
+    ...(isAbsent(where.baseEndLine) ? {} : { baseEndLine: where.baseEndLine as number }),
+    ...(isAbsent(where.endLineContentSnapshot) ? {} : { endLineContentSnapshot: where.endLineContentSnapshot as string }),
   };
 }
