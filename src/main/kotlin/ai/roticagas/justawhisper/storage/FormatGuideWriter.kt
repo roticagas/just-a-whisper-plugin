@@ -5,7 +5,9 @@ import java.nio.file.Files
 /**
  * Writes `.whisper/FORMAT.md` from the bundled `docs/whisper-format.md` resource (D27), so an AI
  * tool working in the project can find the exact format rules without an SDK. Versioned by its
- * first line (`<!-- whisper-format v1 -->`): a current file is left untouched.
+ * first line (`<!-- whisper-format v2 -->`): a current file is left untouched. That marker is the
+ * guide's own content version (bumped whenever the guide changes, so existing projects pick up the
+ * new text) — unrelated to the `"v": 1` wire-format version on each JSONL record.
  */
 class FormatGuideWriter(private val paths: WhisperPaths) {
     /** Writes (or rewrites) `.whisper/FORMAT.md` if needed. Returns true if it wrote. */

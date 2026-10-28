@@ -1,4 +1,4 @@
-<!-- whisper-format v1 -->
+<!-- whisper-format v2 -->
 # Just A Whisper — note format (v1)
 
 ## 1. Location

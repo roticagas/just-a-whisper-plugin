@@ -27,7 +27,7 @@ class FormatGuideWriterTest {
 
         assertTrue(wrote)
         val content = Files.readString(paths.dir.resolve("FORMAT.md"))
-        assertTrue(content.startsWith("<!-- whisper-format v1 -->"))
+        assertTrue(content.startsWith("<!-- whisper-format v2 -->"))
     }
 
     @Test
@@ -39,7 +39,23 @@ class FormatGuideWriterTest {
         val wrote = FormatGuideWriter(paths).ensure()
 
         assertTrue(wrote)
-        assertTrue(Files.readString(target).startsWith("<!-- whisper-format v1 -->"))
+        assertTrue(Files.readString(target).startsWith("<!-- whisper-format v2 -->"))
+    }
+
+    @Test
+    fun `rewrites an existing v1 guide with the v2 one that documents block anchors`() {
+        val paths = paths()
+        val target = paths.dir.resolve("FORMAT.md")
+        Files.writeString(target, "<!-- whisper-format v1 -->\n# Just A Whisper — note format (v1)\nold v1 body\n")
+
+        val wrote = FormatGuideWriter(paths).ensure()
+
+        assertTrue(wrote)
+        val content = Files.readString(target)
+        assertTrue(content.startsWith("<!-- whisper-format v2 -->"))
+        assertTrue(content.contains("`\"block\"`"))
+        assertTrue(content.contains("endLineContentSnapshot"))
+        assertFalse(content.contains("old v1 body"))
     }
 
     @Test
