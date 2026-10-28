@@ -209,6 +209,32 @@ describe("originalLine bounds", () => {
   });
 });
 
+describe("block baseCommit type (matching the Kotlin validator)", () => {
+  const block = (baseCommit: unknown) =>
+    minimalFloating({
+      anchorType: "block",
+      where: {
+        filePath: "a.kt",
+        baseCommit,
+        originalLine: 2,
+        lineContentSnapshot: "x",
+        endLine: 4,
+        endLineContentSnapshot: "y",
+      },
+    });
+
+  it("accepts a string or absent baseCommit", () => {
+    expect(isValid(block("abc123"), new Set())).toBe(true);
+    expect(isValid(block(null), new Set())).toBe(true);
+    expect(isValid(block(undefined), new Set())).toBe(true);
+  });
+
+  it("rejects a non-string baseCommit", () => {
+    expect(isValid(block(42), new Set())).toBe(false);
+    expect(isValid(block({ sha: "abc" }), new Set())).toBe(false);
+  });
+});
+
 describe("nextId", () => {
   it("formats as w-yyyyMMdd-HHmmss-xxx", () => {
     // 2026-10-24T18:30:00+07:00 == 2026-10-24T11:30:00Z

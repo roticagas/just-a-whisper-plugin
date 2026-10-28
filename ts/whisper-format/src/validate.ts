@@ -103,6 +103,7 @@ function isValidAnchor(w: Record<string, unknown>): boolean {
     if (!isAbsent(where.baseEndLine) && !isValidInt32(where.baseEndLine, 1)) return false;
     if (typeof where.lineContentSnapshot !== "string") return false;
     if (typeof where.endLineContentSnapshot !== "string") return false;
+    if (!isAbsent(where.baseCommit) && typeof where.baseCommit !== "string") return false;
     return true;
   }
   // floating
