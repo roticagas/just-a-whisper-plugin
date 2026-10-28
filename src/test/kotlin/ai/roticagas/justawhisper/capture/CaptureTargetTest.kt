@@ -63,4 +63,35 @@ class CaptureTargetTest : BasePlatformTestCase() {
         assertEquals(AnchorType.POINT, target.anchorType)
         assertNull(target.endLine1)
     }
+
+    fun testWholeSingleLineSelectionEndingAtNextLineStartResolvesToPoint() {
+        myFixture.configureByText("A.kt", "a\nb\nc\nd\n")
+        val document = myFixture.editor.document
+        // Gutter-click semantics: the selection runs from the start of "b" to the start of "c",
+        // with the caret left at the selection end (the start of "c").
+        myFixture.editor.caretModel.moveToOffset(document.getLineStartOffset(2))
+        myFixture.editor.selectionModel.setSelection(document.getLineStartOffset(1), document.getLineStartOffset(2))
+
+        val target = resolver().resolve(myFixture.editor)
+
+        assertEquals(AnchorType.POINT, target.anchorType)
+        assertNull(target.endLine1)
+        assertEquals(2, target.line1)
+        assertEquals("b", target.where?.lineContentSnapshot)
+    }
+
+    fun testMultiLineSelectionEndingAtNextLineStartExcludesThatLine() {
+        myFixture.configureByText("A.kt", "a\nb\nc\nd\ne\n")
+        val document = myFixture.editor.document
+        // Lines "b".."d" selected whole: the selection ends at the start of "e".
+        myFixture.editor.caretModel.moveToOffset(document.getLineStartOffset(4))
+        myFixture.editor.selectionModel.setSelection(document.getLineStartOffset(1), document.getLineStartOffset(4))
+
+        val target = resolver().resolve(myFixture.editor)
+
+        assertEquals(AnchorType.BLOCK, target.anchorType)
+        assertEquals(2, target.line1)
+        assertEquals(4, target.endLine1)
+        assertEquals("d", target.where?.endLineContentSnapshot)
+    }
 }

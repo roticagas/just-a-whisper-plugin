@@ -44,9 +44,18 @@ class CaptureTargetResolver(
         if (file == null || file is LightVirtualFile || projectDir == null) return@compute floating
         val filePath = VfsUtilCore.getRelativePath(file, projectDir, '/') ?: return@compute floating
 
+        var line0 = editor.caretModel.currentCaret.logicalPosition.line
         if (editor.selectionModel.hasSelection()) {
-            val startLine0 = document.getLineNumber(editor.selectionModel.selectionStart)
-            val endLine0 = document.getLineNumber(editor.selectionModel.selectionEnd)
+            val selectionStart = editor.selectionModel.selectionStart
+            val selectionEnd = editor.selectionModel.selectionEnd
+            val startLine0 = document.getLineNumber(selectionStart)
+            var endLine0 = document.getLineNumber(selectionEnd)
+            // A whole-line selection (gutter click, Shift+Down from column 0, dragging to the start
+            // of the next line) ends at column 0 of the line AFTER the last selected one; that
+            // line isn't actually part of the selection.
+            if (selectionEnd > selectionStart && endLine0 > startLine0 && selectionEnd == document.getLineStartOffset(endLine0)) {
+                endLine0--
+            }
             if (endLine0 > startLine0) {
                 val startLine1 = startLine0 + 1
                 val endLine1 = endLine0 + 1
@@ -62,9 +71,11 @@ class CaptureTargetResolver(
                 )
                 return@compute CaptureTarget(where = blockWhere, document = document, line1 = startLine1, endLine1 = endLine1)
             }
+            // A single-line selection is a POINT on the selected line — not on the caret's line,
+            // which after a whole-line selection sits at the start of the following line.
+            line0 = startLine0
         }
 
-        val line0 = editor.caretModel.currentCaret.logicalPosition.line
         val line1 = line0 + 1
         val lineRange = TextRange(document.getLineStartOffset(line0), document.getLineEndOffset(line0))
         val snapshot = document.getText(lineRange)
