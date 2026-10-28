@@ -86,6 +86,9 @@ class WhisperInlayManager(
         editor.inlayModel.getAfterLineEndElementsInRange(0, editor.document.textLength)
             .filter { it.getUserData(WHISPER_INLAY_KEY) == true }
             .forEach { it.dispose() }
+        editor.inlayModel.getBlockElementsInRange(0, editor.document.textLength)
+            .filter { it.getUserData(WHISPER_INLAY_KEY) == true }
+            .forEach { it.dispose() }
 
         val resolvedAnchors = anchors.value
         store.whispers.value
@@ -105,6 +108,26 @@ class WhisperInlayManager(
                 val prefix = if (whisper.kind == WhisperKind.MACHINE) "🤖 " else "🍃 "
                 val renderer = WhisperGhostRenderer(whisper.id, "$prefix$truncated", plain)
                 val inlay = editor.inlayModel.addAfterLineEndElement(offset, false, renderer)
+                inlay?.putUserData(WHISPER_INLAY_KEY, true)
+            }
+
+        store.whispers.value
+            .filter { it.kind != WhisperKind.SYSTEM && it.anchorType == AnchorType.BLOCK }
+            .filter { it.where?.filePath == path }
+            .forEach { whisper ->
+                val anchor = resolvedAnchors[whisper.id]
+                if (anchor?.status == AnchorStatus.DELETED) return@forEach
+                val where = whisper.where ?: return@forEach
+                val line1 = anchor?.line ?: where.originalLine
+                val line0 = line1 - 1
+                if (line0 !in 0 until editor.document.lineCount) return@forEach
+
+                val offset = editor.document.getLineStartOffset(line0)
+                val plain = MarkdownText.toPlain(whisper.what)
+                val truncated = if (plain.length > 60) plain.take(60) + "…" else plain
+                val prefix = if (whisper.kind == WhisperKind.MACHINE) "🤖 " else "🍃 "
+                val renderer = WhisperGhostRenderer(whisper.id, "$prefix$truncated", plain)
+                val inlay = editor.inlayModel.addBlockElement(offset, false, true, 0, renderer)
                 inlay?.putUserData(WHISPER_INLAY_KEY, true)
             }
     }

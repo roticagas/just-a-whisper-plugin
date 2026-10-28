@@ -56,8 +56,21 @@ class WhisperInlayManagerTest : BasePlatformTestCase() {
         return WhisperInlayManager(project, cs, store, MutableStateFlow(anchors))
     }
 
+    private fun blockWhisper(id: String, startLine: Int, endLine: Int, what: String = "note") = Whisper(
+        id = id, kind = WhisperKind.HUMAN, anchorType = AnchorType.BLOCK,
+        what = what, timestamp = "2026-10-25T00:00:00Z", who = "roticagas", how = How.TYPED,
+        where = Where(
+            filePath = "A.kt", originalLine = startLine, endLine = endLine,
+            lineContentSnapshot = "line$startLine", endLineContentSnapshot = "line$endLine",
+        ),
+    )
+
     private fun ourInlays(editor: com.intellij.openapi.editor.Editor) =
         editor.inlayModel.getAfterLineEndElementsInRange(0, editor.document.textLength)
+            .filter { it.getUserData(WhisperInlayManager.WHISPER_INLAY_KEY) == true }
+
+    private fun ourBlockInlays(editor: com.intellij.openapi.editor.Editor) =
+        editor.inlayModel.getBlockElementsInRange(0, editor.document.textLength)
             .filter { it.getUserData(WhisperInlayManager.WHISPER_INLAY_KEY) == true }
 
     fun testPointWhisperShowsInlayAtLine() = runBlocking {
@@ -146,5 +159,28 @@ class WhisperInlayManagerTest : BasePlatformTestCase() {
         mgr.refresh(myFixture.editor)
 
         assertEquals(0, ourInlays(myFixture.editor).size)
+    }
+
+    fun testBlockWhisperShowsInlayAboveFirstLine() = runBlocking {
+        myFixture.configureByText("A.kt", "line1\nline2\nline3\nline4\n")
+        val store = newStore()
+        store.add(blockWhisper("w-1", startLine = 2, endLine = 3))
+
+        manager(store, mapOf("w-1" to ResolvedAnchor(2, AnchorStatus.UNCHANGED, endLine = 3))).refresh(myFixture.editor)
+
+        val inlays = ourBlockInlays(myFixture.editor)
+        assertEquals(1, inlays.size)
+        assertEquals(myFixture.editor.document.getLineStartOffset(1), inlays.single().offset)
+    }
+
+    fun testDeletedBlockWhisperShowsNoInlay() = runBlocking {
+        myFixture.configureByText("A.kt", "line1\nline2\nline3\n")
+        val store = newStore()
+        store.add(blockWhisper("w-1", startLine = 2, endLine = 3))
+
+        manager(store, mapOf("w-1" to ResolvedAnchor(null, AnchorStatus.DELETED, endLine = null))).refresh(myFixture.editor)
+
+        assertEquals(0, ourBlockInlays(myFixture.editor).size)
+        assertEquals(0, ourInlays(myFixture.editor).size) // no stray after-line-end inlay either
     }
 }
