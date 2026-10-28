@@ -27,7 +27,7 @@ object ModelInstallPrompt {
         val sizeMb = spec.sizeBytes / (1024 * 1024)
         val yes = Messages.showYesNoDialog(
             project,
-            "Push to Whisper needs a ${sizeMb}MB speech model from Hugging Face (ggerganov/whisper.cpp). " +
+            "Voice dictation needs a ${sizeMb}MB speech model from Hugging Face (ggerganov/whisper.cpp). " +
                 "Audio never leaves this computer. Download it now?",
             "Download Speech Model",
             Messages.getQuestionIcon(),

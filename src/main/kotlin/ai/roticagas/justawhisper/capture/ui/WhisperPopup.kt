@@ -100,10 +100,10 @@ object WhisperPopup {
             }
         }
 
-        // Record-button voice capture: its own PushToWhisperController instance (same class the
-        // global push-to-talk shortcut uses), scoped to this popup's lifetime. Same identifier
-        // identifier prompt — without it, whisper.cpp forced into Thai tends to transliterate
-        // English code identifiers into Thai script instead of keeping them in Latin.
+        // Record-button voice capture: its own PushToWhisperController instance, scoped to this
+        // popup's lifetime. It uses the identifier prompt — without it, whisper.cpp forced into
+        // Thai tends to transliterate English code identifiers into Thai script instead of
+        // keeping them in Latin.
         val modelManager = ModelManager(ModelCatalog.modelsDir(), ModelManager.httpDownloader())
         val voiceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val prompt = editor?.let {
