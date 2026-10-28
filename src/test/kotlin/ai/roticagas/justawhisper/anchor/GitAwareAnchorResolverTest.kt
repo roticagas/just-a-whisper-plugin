@@ -368,6 +368,18 @@ class GitAwareAnchorResolverTest : BasePlatformTestCase() {
         assertEquals(ResolvedAnchor(null, AnchorStatus.DELETED, endLine = null), anchor)
     }
 
+    fun testBlockDeletedWhenBoundariesResolveInverted() = runBlocking {
+        // No repo, so each boundary goes through the snapshot fallback on its own: the start's
+        // content is now only at line 60, the end's only at line 50 — start > end, which is not a
+        // trustworthy range, so the block resolves to DELETED rather than "50..60" or "60-50".
+        val source = FakeGitContentSource(root)
+        source.repoFound = false
+        val workingText = content(100, mapOf(50 to "val y = 2", 60 to "val x = 1"))
+
+        val anchor = resolver(source, mapOf("A.kt" to workingText)).resolve(blockWhisper(originalLine = 45, endLine = 47))
+        assertEquals(ResolvedAnchor(null, AnchorStatus.DELETED, endLine = null), anchor)
+    }
+
     fun testBlockUncommittedEditsInsideTheBlockShiftOnlyTheEnd() = runBlocking {
         // HEAD == base; two lines inserted in the working copy between the block's boundaries,
         // so the start stays put and only the end moves (47 -> 49) via the HEAD->working diff.

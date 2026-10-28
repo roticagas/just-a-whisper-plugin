@@ -46,8 +46,13 @@ class GitAwareAnchorResolver(
                 }
                 val start = resolveLine(where, where.originalLine, where.baseLine, where.lineContentSnapshot, liveBoundary { it.startLine1 })
                 val end = resolveLine(where, originalEnd, where.baseEndLine, endSnapshot, liveBoundary { it.endLine1 })
-                // Either boundary gone means the block as a whole no longer exists.
-                if (start == null || end == null) return ResolvedAnchor(null, AnchorStatus.DELETED, endLine = null)
+                // Either boundary gone means the block as a whole no longer exists. The boundaries
+                // resolve independently, so they can also come back inverted (e.g. the start's
+                // snapshot found again below the end); that range is untrustworthy, and DELETED is
+                // preferred over presenting it.
+                if (start == null || end == null || start > end) {
+                    return ResolvedAnchor(null, AnchorStatus.DELETED, endLine = null)
+                }
                 val status = if (start == where.originalLine && end == originalEnd) AnchorStatus.UNCHANGED else AnchorStatus.SHIFTED
                 ResolvedAnchor(start, status, endLine = end)
             }
