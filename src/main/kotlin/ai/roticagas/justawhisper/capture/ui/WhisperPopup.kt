@@ -6,6 +6,7 @@ import ai.roticagas.justawhisper.capture.WhisperCaptureService
 import ai.roticagas.justawhisper.model.AnchorType
 import ai.roticagas.justawhisper.voice.AudioCapture
 import ai.roticagas.justawhisper.voice.ModelInstallPrompt
+import ai.roticagas.justawhisper.voice.PromptBuilder
 import ai.roticagas.justawhisper.voice.PttOutcome
 import ai.roticagas.justawhisper.voice.PttState
 import ai.roticagas.justawhisper.voice.PushToWhisperController
@@ -100,11 +101,16 @@ object WhisperPopup {
         }
 
         // Record-button voice capture: its own PushToWhisperController instance (same class the
-        // global push-to-talk shortcut uses), scoped to this popup's lifetime. Prompt-priming via
-        // PromptBuilder (which the global shortcut does) is out of scope here — this transcribes
-        // with an empty prompt; that can be added later without touching this interface.
+        // global push-to-talk shortcut uses), scoped to this popup's lifetime. Same identifier
+        // prompt as the global shortcut (PushToWhisperAction) — without it, whisper.cpp forced
+        // into Thai tends to transliterate English code identifiers into Thai script instead of
+        // keeping them in Latin.
         val modelManager = ModelManager(ModelCatalog.modelsDir(), ModelManager.httpDownloader())
         val voiceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val prompt = editor?.let {
+            val caretLine0 = it.caretModel.currentCaret.logicalPosition.line
+            PromptBuilder.prompt(PromptBuilder.identifiers(it.document.charsSequence, caretLine0))
+        } ?: ""
 
         // Called off-EDT by the controller (mirrors PushToWhisperAction.handleResult) — every
         // Swing mutation below must go through invokeLater.
@@ -136,7 +142,7 @@ object WhisperPopup {
             voiceScope,
             { System.currentTimeMillis() },
             AudioCapture(),
-            { samples -> ApplicationManager.getApplication().service<SttClient>().transcribe(samples, ModelCatalog.LANGUAGE, "") },
+            { samples -> ApplicationManager.getApplication().service<SttClient>().transcribe(samples, ModelCatalog.LANGUAGE, prompt) },
             { outcome, _ -> handleVoiceOutcome(outcome) },
         )
 
