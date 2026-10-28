@@ -7,3 +7,4 @@ out/
 ts/*/node_modules/
 ts/*/dist/
 .superpowers/
+.worktrees/
