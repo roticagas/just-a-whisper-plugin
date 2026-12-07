@@ -2,7 +2,7 @@
 <idea-plugin>
     <id>ai.roticagas.justawhisper</id>
     <name>Just A Whisper</name>
-    <vendor>WhisperDev</vendor>
+    <vendor email="roticagas@gmail.com" url="https://github.com/roticagas/just-a-whisper-plugin">Roticagas</vendor>
 
     <description><![CDATA[
         Speak short notes while reading code — typed or whispered — without touching your
