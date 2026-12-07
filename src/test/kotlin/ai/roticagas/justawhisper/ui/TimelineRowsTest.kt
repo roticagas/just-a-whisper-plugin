@@ -4,6 +4,7 @@ import ai.roticagas.justawhisper.anchor.AnchorStatus
 import ai.roticagas.justawhisper.anchor.ResolvedAnchor
 import ai.roticagas.justawhisper.model.AnchorType
 import ai.roticagas.justawhisper.model.How
+import ai.roticagas.justawhisper.model.Where
 import ai.roticagas.justawhisper.model.Whisper
 import ai.roticagas.justawhisper.model.WhisperKind
 import org.junit.Assert.assertEquals
@@ -11,6 +12,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 
 class TimelineRowsTest {
     private val t0: Instant = Instant.parse("2026-10-24T11:40:00Z")
@@ -127,12 +130,106 @@ class TimelineRowsTest {
     }
 
     @Test
-    fun `anchor attached to note row`() {
+    fun `anchor attached to note row and system group row`() {
         val h1 = h("h1", at(0))
-        val anchor = ResolvedAnchor(5, AnchorStatus.UNCHANGED)
+        val s1 = s("s1", at(10), "Find Text: `foo`")
+        val hAnchor = ResolvedAnchor(5, AnchorStatus.UNCHANGED)
+        val sAnchor = ResolvedAnchor(12, AnchorStatus.SHIFTED)
 
-        val rows = TimelineRows.build(listOf(h1), mapOf("h1" to anchor), emptySet())
+        val rows = TimelineRows.build(listOf(h1, s1), mapOf("h1" to hAnchor, "s1" to sAnchor), emptySet())
 
-        assertEquals(anchor, (rows.single() as NoteRow).anchor)
+        assertEquals(hAnchor, (rows[0] as NoteRow).anchor)
+        assertEquals(sAnchor, (rows[1] as SystemGroupRow).anchors["s1"])
+    }
+
+    private fun anchored(id: String, filePath: String, line: Int, at: Instant) = Whisper(
+        id = id,
+        kind = WhisperKind.HUMAN,
+        anchorType = AnchorType.POINT,
+        where = Where(filePath = filePath, originalLine = line, lineContentSnapshot = "code"),
+        what = "note $id",
+        timestamp = at.toString(),
+        who = "roticagas",
+        how = How.TYPED,
+    )
+
+    @Test
+    fun `timeline date dividers group rows into Today, Yesterday, and earlier dates`() {
+        val today = LocalDate.of(2026, 10, 24)
+        val prevYearNote = h("y1", Instant.parse("2025-12-01T10:00:00Z"))
+        val sameYearNote = h("d1", Instant.parse("2026-10-20T10:00:00Z"))
+        val yesterdayNote = h("d2", Instant.parse("2026-10-23T15:00:00Z"))
+        val todayNote1 = h("t1", Instant.parse("2026-10-24T09:00:00Z"))
+        val todayNote2 = h("t2", Instant.parse("2026-10-24T11:00:00Z"))
+
+        val rows = TimelineRows.build(
+            listOf(prevYearNote, sameYearNote, yesterdayNote, todayNote1, todayNote2),
+            emptyMap(),
+            emptySet(),
+            includeDateDividers = true,
+            zoneId = ZoneOffset.UTC,
+            today = today,
+        )
+
+        val dividers = rows.filterIsInstance<DateDividerRow>()
+        assertEquals(listOf("Dec 1, 2025", "Tue, Oct 20", "Yesterday", "Today"), dividers.map { it.label })
+        assertEquals(9, rows.size) // 4 dividers + 5 notes (Today has 2 notes under 1 divider)
+    }
+
+    @Test
+    fun `compact folder tree merges single-child directories, nests files, and handles collapse`() {
+        val floating = h("f1", at(0))
+        val sys = s("s1", at(5), "Find Usages: `x`")
+        val rootNote = anchored("r1", "README.md", 3, at(10))
+        val uiNote2 = anchored("u2", "src/main/kotlin/ui/Card.kt", 20, at(15))
+        val uiNote1 = anchored("u1", "src/main/kotlin/ui/Card.kt", 5, at(20))
+        val apiNote = anchored("a1", "src/main/kotlin/api/Client.kt", 10, at(25))
+
+        val nodes = CompactFolderTree.build(
+            listOf(floating, sys, rootNote, uiNote2, uiNote1, apiNote),
+            emptyMap(),
+            collapsedKeys = setOf("file:src/main/kotlin/ui/Card.kt"),
+        )
+
+        // src/main/kotlin is compacted into one folder at depth 0, with api and ui at depth 1
+        val folderNames = nodes.filterIsInstance<FolderTreeNode>().map { "${it.depth}:${it.name}:${it.noteCount}" }
+        assertEquals(
+            listOf(
+                "0:src/main/kotlin:3",
+                "1:api:1",
+                "1:ui:2",
+                "0:Floating:1",
+            ),
+            folderNames,
+        )
+
+        val fileNames = nodes.filterIsInstance<FileTreeNode>().map { "${it.depth}:${it.fileName}:${it.expanded}" }
+        assertEquals(
+            listOf(
+                "2:Client.kt:true",
+                "2:Card.kt:false",
+                "0:README.md:true",
+            ),
+            fileNames,
+        )
+
+        // Card.kt is collapsed so its 2 notes are omitted; Client.kt (1) + README.md (1) + Floating (1) = 3 notes
+        val noteIds = nodes.filterIsInstance<NoteTreeNode>().map { it.note.whisper.id }
+        assertEquals(listOf("a1", "r1", "f1"), noteIds)
+    }
+
+    @Test
+    fun `compact folder tree includes system searches group only when includeSystem is true`() {
+        val floating = h("f1", at(0))
+        val sys = s("s1", at(5), "Find Usages: `x`")
+
+        val withoutSys = CompactFolderTree.build(listOf(floating, sys), emptyMap(), emptySet(), includeSystem = false)
+        assertEquals(listOf("Floating"), withoutSys.filterIsInstance<FolderTreeNode>().map { it.name })
+
+        val withSys = CompactFolderTree.build(listOf(floating, sys), emptyMap(), emptySet(), includeSystem = true)
+        val folders = withSys.filterIsInstance<FolderTreeNode>()
+        assertEquals(listOf("Floating", "System Searches"), folders.map { it.name })
+        assertTrue(folders[1].isSystem)
+        assertEquals(listOf("f1", "s1"), withSys.filterIsInstance<NoteTreeNode>().map { it.note.whisper.id })
     }
 }

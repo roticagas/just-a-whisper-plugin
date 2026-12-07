@@ -52,12 +52,9 @@ intellijPlatform {
             sinceBuild = "252"
             // D14 originally left this unbounded, before Task 13 introduced Jewel/Compose.
             // Jewel's own docs make no binary-compatibility promise across platform releases,
-            // and verifyPlugin against recommended() confirmed it: 252/253/261/262 are
-            // compatible, but the newest EAP build (263) fails to resolve
-            // org.jetbrains.jewel.bridge.ToolWindowExtensionsKt.addComposeTab. Cap to the
-            // range actually verified compatible rather than leaving it open against a UI
-            // library with no forward-compatibility guarantee.
-            untilBuild = "262.*"
+            // so cap untilBuild to the range verified compatible by verifyPlugin against
+            // recommended() (252/253/261/262/263) rather than leaving it open.
+            untilBuild = "263.*"
         }
     }
 

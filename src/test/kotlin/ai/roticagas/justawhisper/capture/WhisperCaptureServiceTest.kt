@@ -215,4 +215,21 @@ class WhisperCaptureServiceTest : BasePlatformTestCase() {
 
         assertEquals("Following Find Usages: `docNo`", whisper.why)
     }
+
+    fun testCaptureSystemTracksLiveAnchorAndComputesBaseLineFromHead() = runBlocking {
+        val (git, working) = gitWithHeadAndInsertedLine()
+        myFixture.configureByText("Base.kt", working)
+        val where = Where(filePath = "Base.kt", originalLine = 3, lineContentSnapshot = "b")
+        val target = CaptureTarget(where = where, document = myFixture.editor.document, line1 = 3)
+        val (store, _) = newStoreAndPaths()
+        val cs = CoroutineScope(SupervisorJob())
+
+        val whisper = serviceWithGit(store, cs, git).captureSystem("Find Text: `b`", How.FIND_TEXT, null, target, working)
+        cs.awaitChildren()
+
+        assertEquals(LiveLine.At(3), project.service<LiveAnchorRegistry>().currentLine(whisper.id))
+        val updated = store.get(whisper.id)!!
+        assertEquals("head1", updated.where?.baseCommit)
+        assertEquals(2, updated.where?.baseLine)
+    }
 }

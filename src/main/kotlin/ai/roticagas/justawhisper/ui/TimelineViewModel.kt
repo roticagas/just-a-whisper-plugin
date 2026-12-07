@@ -7,6 +7,7 @@ import ai.roticagas.justawhisper.capture.WhisperCaptureService
 import ai.roticagas.justawhisper.model.AnchorType
 import ai.roticagas.justawhisper.model.How
 import ai.roticagas.justawhisper.model.Whisper
+import ai.roticagas.justawhisper.model.WhisperKind
 import ai.roticagas.justawhisper.storage.WhisperPaths
 import ai.roticagas.justawhisper.storage.WhisperStore
 import com.intellij.openapi.components.Service
@@ -25,6 +26,11 @@ import kotlinx.coroutines.launch
 import java.io.IOException
 import java.nio.file.Path
 
+enum class ViewMode {
+    TIMELINE,
+    BY_FOLDER,
+}
+
 @Service(Service.Level.PROJECT)
 class TimelineViewModel(
     val project: Project,
@@ -42,6 +48,11 @@ class TimelineViewModel(
     val paths: WhisperPaths? = project.basePath?.let { WhisperPaths(Path.of(it)) }
 
     private val _expanded = MutableStateFlow<Set<String>>(emptySet())
+    private val _viewMode = MutableStateFlow(ViewMode.TIMELINE)
+    val viewMode: StateFlow<ViewMode> = _viewMode.asStateFlow()
+    private val _showSystem = MutableStateFlow(true)
+    val showSystem: StateFlow<Boolean> = _showSystem.asStateFlow()
+    private val _collapsedFolders = MutableStateFlow<Set<String>>(emptySet())
 
     // A StateFlow (not SharedFlow) so a reveal() call survives until TimelineScreen's collector
     // subscribes — e.g. when the tool window was closed/hidden at the moment of the click. The
@@ -50,9 +61,31 @@ class TimelineViewModel(
     val reveal: StateFlow<String?> = _reveal.asStateFlow()
 
     val rows: StateFlow<List<TimelineRow>> =
-        combine(store.whispers, anchorService.anchors, _expanded) { whispers, anchors, expanded ->
-            TimelineRows.build(whispers, anchors, expanded)
+        combine(store.whispers, anchorService.anchors, _expanded, _showSystem) { whispers, anchors, expanded, showSys ->
+            val filtered = if (showSys) whispers else whispers.filter { it.kind != WhisperKind.SYSTEM }
+            TimelineRows.build(filtered, anchors, expanded, includeDateDividers = true)
         }.stateIn(cs, SharingStarted.Eagerly, emptyList())
+
+    val treeNodes: StateFlow<List<TreeNode>> =
+        combine(store.whispers, anchorService.anchors, _collapsedFolders, _showSystem) { whispers, anchors, collapsed, showSys ->
+            CompactFolderTree.build(whispers, anchors, collapsed, includeSystem = showSys)
+        }.stateIn(cs, SharingStarted.Eagerly, emptyList())
+
+    fun setViewMode(mode: ViewMode) {
+        _viewMode.value = mode
+    }
+
+    fun toggleShowSystem() {
+        _showSystem.value = !_showSystem.value
+    }
+
+    fun toggleFolder(key: String) {
+        _collapsedFolders.value = if (key in _collapsedFolders.value) {
+            _collapsedFolders.value - key
+        } else {
+            _collapsedFolders.value + key
+        }
+    }
 
     fun toggleGroup(key: String) {
         _expanded.value = if (key in _expanded.value) _expanded.value - key else _expanded.value + key

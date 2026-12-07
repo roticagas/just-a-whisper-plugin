@@ -1,5 +1,6 @@
 package ai.roticagas.justawhisper.capture
 
+import ai.roticagas.justawhisper.anchor.AnchorService
 import ai.roticagas.justawhisper.anchor.BaseLineComputer
 import ai.roticagas.justawhisper.anchor.ComparisonManagerLineDiffer
 import ai.roticagas.justawhisper.anchor.LineDiffer
@@ -18,6 +19,7 @@ import ai.roticagas.justawhisper.storage.AttachmentStore
 import ai.roticagas.justawhisper.storage.WhisperPaths
 import ai.roticagas.justawhisper.storage.WhisperStore
 import ai.roticagas.justawhisper.system.WhyGuesser
+import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.project.Project
@@ -132,7 +134,7 @@ class WhisperCaptureService(
         }
     }
 
-    suspend fun captureSystem(what: String, how: How, why: String?, target: CaptureTarget): Whisper {
+    suspend fun captureSystem(what: String, how: How, why: String?, target: CaptureTarget, fileText: String? = null): Whisper {
         val id = WhisperIds.next(ZonedDateTime.now())
         val whisper = Whisper(
             id = id,
@@ -149,6 +151,19 @@ class WhisperCaptureService(
         store.add(whisper)
         if (store.get(id) == null) {
             throw IOException("Could not save whisper")
+        }
+        val where = target.where
+        if (target.anchorType == AnchorType.POINT && where != null) {
+            val doc = target.document
+            if (doc != null && target.line1 != null) {
+                ReadAction.run<Throwable> { anchors.track(whisper.id, doc, target.line1) }
+            }
+            val captureText = fileText
+                ?: doc?.let { ReadAction.compute<String, Throwable> { it.text } }
+                ?: project.basePath?.let { AnchorService.currentTextFor(project)(Path.of(it).resolve(where.filePath)) }
+            if (captureText != null) {
+                computeBaseLineAsync(whisper.id, where, captureText)
+            }
         }
         return whisper
     }

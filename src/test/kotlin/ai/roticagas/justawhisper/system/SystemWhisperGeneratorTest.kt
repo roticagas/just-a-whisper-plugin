@@ -58,4 +58,31 @@ class SystemWhisperGeneratorTest : BasePlatformTestCase() {
         breadcrumbLog.record(Breadcrumb.FindPerformed(Instant.now(), How.FIND_TEXT, "TokenService", null, null))
         awaitUntil { store.whispers.value.size == 2 }
     }
+
+    fun testFindWithFilePathCapturesLineSnapshot() = runBlocking {
+        val basePath = project.basePath ?: return@runBlocking
+        val file = java.nio.file.Path.of(basePath).resolve("Sample.kt")
+        Files.createDirectories(file.parent)
+        Files.writeString(file, "package demo\nval targetLine = 42\nval end = true\n")
+
+        val root = Files.createTempDirectory("system-whisper-snapshot-test")
+        val paths = WhisperPaths(root)
+        val repository = WhisperRepository(paths) { ExcludeResult.ADDED }
+        val cs = CoroutineScope(SupervisorJob())
+        val store = WhisperStore(project, cs, repository)
+        val breadcrumbLog = BreadcrumbLog.getInstance(project)
+        val captureService = WhisperCaptureService(
+            project, cs, store, project.service(), WhoProvider.getInstance(project), null, breadcrumbLog,
+        )
+        val generator = SystemWhisperGenerator(project, cs, breadcrumbLog, store, captureService)
+        generator.start()
+
+        breadcrumbLog.record(Breadcrumb.FindPerformed(Instant.now(), How.FIND_TEXT, "targetLine", "Sample.kt", 2))
+        awaitUntil { store.whispers.value.size == 1 }
+
+        val w = store.whispers.value.single()
+        assertEquals("Sample.kt", w.where?.filePath)
+        assertEquals(2, w.where?.originalLine)
+        assertEquals("val targetLine = 42", w.where?.lineContentSnapshot)
+    }
 }

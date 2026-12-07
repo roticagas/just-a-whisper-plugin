@@ -7,7 +7,8 @@ import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
-import org.jetbrains.jewel.bridge.addComposeTab
+import com.intellij.ui.content.ContentFactory
+import org.jetbrains.jewel.bridge.JewelComposePanel
 import org.jetbrains.jewel.bridge.theme.SwingBridgeTheme
 
 class JustAWhisperToolWindowFactory : ToolWindowFactory, DumbAware {
@@ -21,10 +22,12 @@ class JustAWhisperToolWindowFactory : ToolWindowFactory, DumbAware {
     }
 
     override fun createToolWindowContent(project: Project, toolWindow: ToolWindow) {
-        toolWindow.addComposeTab("Timeline") {
+        val panel = JewelComposePanel(focusOnClickInside = true) {
             SwingBridgeTheme {
                 TimelineScreen(project.service<TimelineViewModel>())
             }
         }
+        val content = ContentFactory.getInstance().createContent(panel, "Timeline", false)
+        toolWindow.contentManager.addContent(content)
     }
 }

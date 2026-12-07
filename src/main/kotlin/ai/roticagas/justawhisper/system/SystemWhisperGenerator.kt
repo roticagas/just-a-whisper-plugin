@@ -1,5 +1,6 @@
 package ai.roticagas.justawhisper.system
 
+import ai.roticagas.justawhisper.anchor.AnchorService
 import ai.roticagas.justawhisper.breadcrumb.Breadcrumb
 import ai.roticagas.justawhisper.breadcrumb.BreadcrumbLog
 import ai.roticagas.justawhisper.capture.CaptureTarget
@@ -9,14 +10,19 @@ import ai.roticagas.justawhisper.model.Whisper
 import ai.roticagas.justawhisper.model.WhisperKind
 import ai.roticagas.justawhisper.model.instant
 import ai.roticagas.justawhisper.storage.WhisperStore
+import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.thisLogger
+import com.intellij.openapi.editor.Document
+import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.vfs.LocalFileSystem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+import java.nio.file.Path
 import java.time.Duration
 import java.time.Instant
 
@@ -54,14 +60,28 @@ class SystemWhisperGenerator(
             if (!isDuplicate) {
                 val lastHuman = store.whispers.value.lastOrNull { it.kind == WhisperKind.HUMAN }
                 val why = WhyGuesser.forSystem(find, lastHuman, previousFind, now)
-                val target = CaptureTarget(
-                    where = find.path?.let { path ->
-                        Where(filePath = path, originalLine = find.line1 ?: 1, lineContentSnapshot = "")
-                    },
-                    document = null,
-                    line1 = find.line1,
-                )
-                captureService.captureSystem(what, find.how, why, target)
+                val line1 = find.line1 ?: 1
+                var fileText: String? = null
+                val target = if (find.path != null) {
+                    val basePath = project.basePath
+                    val doc: Document? = basePath?.let {
+                        LocalFileSystem.getInstance().findFileByPath("$it/${find.path}")
+                    }?.let { FileDocumentManager.getInstance().getCachedDocument(it) }
+                    fileText = if (doc != null) {
+                        ReadAction.compute<String, Throwable> { doc.text }
+                    } else {
+                        basePath?.let { AnchorService.currentTextFor(project)(Path.of(it).resolve(find.path)) }
+                    }
+                    val snapshot = fileText?.lines()?.getOrNull(line1 - 1) ?: ""
+                    CaptureTarget(
+                        where = Where(filePath = find.path, originalLine = line1, lineContentSnapshot = snapshot),
+                        document = doc,
+                        line1 = find.line1,
+                    )
+                } else {
+                    CaptureTarget(where = null, document = null, line1 = find.line1)
+                }
+                captureService.captureSystem(what, find.how, why, target, fileText)
             }
         } catch (e: CancellationException) {
             throw e

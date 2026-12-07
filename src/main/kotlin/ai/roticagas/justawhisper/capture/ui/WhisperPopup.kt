@@ -24,19 +24,23 @@ import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.ui.popup.JBPopupFactory
 import com.intellij.openapi.ui.popup.JBPopupListener
 import com.intellij.openapi.ui.popup.LightweightWindowEvent
+import com.intellij.ui.JBColor
+import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTextArea
+import com.intellij.util.ui.JBUI
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.awt.BorderLayout
+import java.awt.Cursor
 import java.awt.FlowLayout
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
+import javax.swing.BoxLayout
 import javax.swing.JButton
-import javax.swing.JLabel
 import javax.swing.JPanel
 
 object WhisperPopup {
@@ -44,9 +48,19 @@ object WhisperPopup {
 
     fun show(project: Project, target: CaptureTarget, editor: Editor?) {
         val model = WhisperComposerModel()
-        val textArea = JBTextArea(4, 30)
-        val headerLabel = JLabel(headerFor(target))
-        val imagesPanel = JPanel(FlowLayout(FlowLayout.LEFT))
+        val textArea = JBTextArea(4, 36).apply {
+            lineWrap = true
+            wrapStyleWord = true
+            border = JBUI.Borders.empty(6, 8)
+            emptyText.text = "Write a whisper… (Markdown supported)"
+        }
+        val headerLabel = JBLabel(headerFor(target)).apply {
+            font = JBUI.Fonts.label().asBold()
+        }
+        val imagesPanel = JPanel(FlowLayout(FlowLayout.LEFT, 6, 0)).apply {
+            isOpaque = false
+            isVisible = false
+        }
 
         // Set and read only from the EDT (key listener, invokeLater callbacks): guards against a
         // second Enter firing another save while the first one's IO is still in flight.
@@ -58,9 +72,24 @@ object WhisperPopup {
         fun refreshImages() {
             imagesPanel.removeAll()
             model.images.forEachIndexed { index, _ ->
-                val chip = JPanel(FlowLayout(FlowLayout.LEFT, 2, 0))
-                chip.add(JLabel("🖼"))
-                val removeButton = JButton("×")
+                val chip = JPanel(FlowLayout(FlowLayout.LEFT, 4, 0)).apply {
+                    isOpaque = false
+                    border = JBUI.Borders.compound(
+                        JBUI.Borders.customLine(JBColor.border(), 1),
+                        JBUI.Borders.empty(2, 6),
+                    )
+                }
+                chip.add(JBLabel("Image ${index + 1}").apply {
+                    font = JBUI.Fonts.smallFont()
+                })
+                val removeButton = JButton("×").apply {
+                    isContentAreaFilled = false
+                    isBorderPainted = false
+                    isFocusPainted = false
+                    margin = JBUI.insets(0, 2)
+                    cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+                    toolTipText = "Remove image"
+                }
                 removeButton.addActionListener {
                     model.removeImage(index)
                     refreshImages()
@@ -68,6 +97,7 @@ object WhisperPopup {
                 chip.add(removeButton)
                 imagesPanel.add(chip)
             }
+            imagesPanel.isVisible = model.images.isNotEmpty()
             imagesPanel.revalidate()
             imagesPanel.repaint()
         }
@@ -148,7 +178,7 @@ object WhisperPopup {
             { outcome, _ -> handleVoiceOutcome(outcome) },
         )
 
-        val micButton = JButton("🎙")
+        val micButton = createToolbarButton("🎙", "Dictate with voice")
         micButton.addActionListener {
             when (controller.state.value) {
                 PttState.IDLE -> {
@@ -170,12 +200,17 @@ object WhisperPopup {
                         PttState.RECORDING -> "⏹"
                         PttState.TRANSCRIBING -> "⏳"
                     }
+                    micButton.toolTipText = when (state) {
+                        PttState.IDLE -> "Dictate with voice"
+                        PttState.RECORDING -> "Stop recording"
+                        PttState.TRANSCRIBING -> "Transcribing…"
+                    }
                     micButton.isEnabled = state != PttState.TRANSCRIBING
                 }
             }
         }
 
-        val attachButton = JButton("📎")
+        val attachButton = createToolbarButton("📎", "Attach image")
         attachButton.addActionListener {
             val descriptor = FileChooserDescriptorFactory.createSingleFileDescriptor()
                 .withFileFilter { it.extension?.lowercase() in IMAGE_EXTENSIONS }
@@ -187,18 +222,50 @@ object WhisperPopup {
             }
         }
 
-        val buttonsPanel = JPanel(FlowLayout(FlowLayout.RIGHT, 4, 0))
-        buttonsPanel.add(micButton)
-        buttonsPanel.add(attachButton)
+        val buttonsPanel = JPanel(FlowLayout(FlowLayout.RIGHT, 4, 0)).apply {
+            isOpaque = false
+            add(micButton)
+            add(attachButton)
+        }
 
-        val headerRow = JPanel(BorderLayout())
-        headerRow.add(headerLabel, BorderLayout.WEST)
-        headerRow.add(buttonsPanel, BorderLayout.EAST)
+        val headerRow = JPanel(BorderLayout(8, 0)).apply {
+            isOpaque = false
+            add(headerLabel, BorderLayout.WEST)
+            add(buttonsPanel, BorderLayout.EAST)
+        }
 
-        val root = JPanel(BorderLayout())
-        root.add(headerRow, BorderLayout.NORTH)
-        root.add(JBScrollPane(textArea), BorderLayout.CENTER)
-        root.add(imagesPanel, BorderLayout.SOUTH)
+        val scrollPane = JBScrollPane(textArea).apply {
+            border = JBUI.Borders.customLine(JBColor.border(), 1)
+        }
+
+        val hintLabel = JBLabel("Enter to save · Shift+Enter newline · Esc cancel").apply {
+            font = JBUI.Fonts.smallFont()
+            foreground = JBColor.GRAY
+        }
+        val saveButton = JButton("Save").apply {
+            isFocusPainted = false
+            cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+            addActionListener { if (shouldSaveOnEnter(controller.state.value)) save() }
+        }
+        val footerRow = JPanel(BorderLayout(8, 0)).apply {
+            isOpaque = false
+            add(hintLabel, BorderLayout.WEST)
+            add(saveButton, BorderLayout.EAST)
+        }
+
+        val southPanel = JPanel().apply {
+            layout = BoxLayout(this, BoxLayout.Y_AXIS)
+            isOpaque = false
+            add(imagesPanel)
+            add(footerRow)
+        }
+
+        val root = JPanel(BorderLayout(0, 8)).apply {
+            border = JBUI.Borders.empty(10, 12)
+            add(headerRow, BorderLayout.NORTH)
+            add(scrollPane, BorderLayout.CENTER)
+            add(southPanel, BorderLayout.SOUTH)
+        }
 
         textArea.addKeyListener(object : KeyAdapter() {
             override fun keyPressed(e: KeyEvent) {
@@ -258,6 +325,17 @@ object WhisperPopup {
         } else {
             popup.showCenteredInCurrentWindow(project)
         }
+    }
+
+    private fun createToolbarButton(text: String, tooltip: String): JButton = JButton(text).apply {
+        isFocusPainted = false
+        isContentAreaFilled = false
+        border = JBUI.Borders.compound(
+            JBUI.Borders.customLine(JBColor.border(), 1),
+            JBUI.Borders.empty(2, 6),
+        )
+        cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+        toolTipText = tooltip
     }
 
     /** The popup header: a BLOCK target's range (`file:start-end`), a POINT target's single line
