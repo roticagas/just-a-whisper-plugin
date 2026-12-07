@@ -17,6 +17,23 @@
 
 **Just A Whisper** is a lightweight note-taking and code-reading companion for JetBrains IDEs. Leave quick voice or typed notes anchored directly to lines or code blocks as you explore a codebase. Your notes stay strictly local, follow lines across edits and Git commits, and live in a clean timeline alongside automatic breadcrumbs from **Find Usages** and **Find in Files**.
 
+## Screenshots
+
+### Inline Inlay & Gutter Marker
+Notes appear right next to the anchored line without modifying your source file:
+
+![Inline inlay and gutter marker](docs/images/inlay.jpg)
+
+### Popup Composer (Voice & Keyboard)
+Press `Ctrl+Alt+Shift+W` (`Cmd+Option+Shift+W` on macOS) to whisper or type a note at the cursor or selection:
+
+![Popup composer](docs/images/composer.jpg)
+
+### Timeline & Automatic Breadcrumbs
+Review your notes alongside automatic reading breadcrumbs (`Arrived from ...`) in the **Just A Whisper** tool window:
+
+![Just A Whisper timeline](docs/images/timeline.png)
+
 ## Features
 
 - **Voice & Keyboard Capture** — Whisper a note aloud (powered by local `whisper.cpp`) or type it quickly in a non-intrusive popup composer.
